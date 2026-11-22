@@ -103,7 +103,9 @@
       <select id="days">
         <option value="0.0417">1 giờ</option>
         <option value="0.25">6 giờ</option>
+        <option value="0.5">12 giờ</option>
         <option value="1">24 giờ</option>
+        <option value="2">2 ngày</option>
         <option value="3">3 ngày</option>
         <option value="7" selected>7 ngày</option>
         <option value="30">30 ngày</option>
@@ -357,7 +359,13 @@ function render() {
   // Chọn "6 giờ" mà bảng chỉ có đúng một hàng "hôm nay" thì bảng đó chẳng nói lên gì; ở khoảng
   // ngắn thì cái đáng nhìn là nhịp lên xuống trong ngày.
   const hourly = Number($("days").value) <= 1;
-  const bucket = hourly ? (ms) => new Date(ms + tzNow()).toISOString().slice(11, 13) + ":00" : day;
+  // Khoá gộp phải KÈM NGÀY dù chỉ hiện giờ. Bản cũ lấy mỗi "HH:00", mà mọi khoảng theo giờ đều
+  // vắt qua nửa đêm, nên sort chuỗi đẩy 00:00-07:00 (mới nhất) lên đầu bảng và các giờ cũ xuống
+  // dưới — bảng đọc ngược. Lộ rõ từ khi có ô "12 giờ" (2026-08-19).
+  const bucket = hourly
+    ? (ms) => day(ms) + " " + new Date(ms + tzNow()).toISOString().slice(11, 13) + ":00"
+    : day;
+  const bucketLabel = (d) => (hourly ? d.slice(5) : d); // bỏ năm cho cột đỡ dài
   const first = new Map();
   for (const r of g) if (!first.has(r.dev) || r.at < first.get(r.dev)) first.set(r.dev, r.at);
   const byDay = new Map();
@@ -401,7 +409,7 @@ function render() {
     const nw = [...o.devs].filter((x) => bucket(first.get(x)) === d).length;
     const w = (n) => Math.round((n / maxDev) * 180);
     const r1 = d1Of(d);
-    return `<tr><td>${d}</td><td>${o.devs.size}</td><td>${nw}</td><td>${o.devs.size - nw}</td>
+    return `<tr><td>${bucketLabel(d)}</td><td>${o.devs.size}</td><td>${nw}</td><td>${o.devs.size - nw}</td>
       <td class="${cls(pct(o.devs.size - nw, o.devs.size), 5, 15)}">${pct(o.devs.size - nw, o.devs.size)}%</td>
       <td title="${r1 ? `${r1.back}/${r1.n} người mới của ngày này quay lại hôm sau` : ""}">${r1 ? `${r1.back}/${r1.n}` : "—"}</td>
       <td class="${r1 ? cls(r1.p, 3, 8) : ""}">${r1 ? r1.p2 + "%" : "—"}</td>
@@ -434,7 +442,7 @@ function render() {
   const cleanG = g.filter(clean);
   const cleanW = cleanG.filter((r) => r.result === "win").length;
   $("cards").innerHTML = [
-    [devAll.size, "người chơi", hourly ? `${t.devs.size} lúc ${today}` : `${t.devs.size} trong ngày ${today}`],
+    [devAll.size, "người chơi", hourly ? `${t.devs.size} lúc ${bucketLabel(today)}` : `${t.devs.size} trong ngày ${today}`],
     [g.length, "ván", `${(g.length / devAll.size).toFixed(1)} ván/người`],
     [pct(wins, g.length) + "%", "winrate/ván", `${wins} ván thắng`],
     [pct(cleanW, cleanG.length) + "%", "winrate ván sạch", `${cleanG.length} ván không booster, không hồi sinh`],

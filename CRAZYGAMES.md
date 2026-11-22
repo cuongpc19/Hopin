@@ -339,6 +339,12 @@ Khoá lấy ở Firebase console → ⚙ Project settings → Service accounts �
 game thu thập dữ liệu ngoài sự kiện SDK phải có. Đặt trên **Firebase Hosting**, không phải
 GitHub Pages — Pages cần gói trả phí khi repo private.
 
+⚠ **Site này giờ dùng chung** (2026-10-19): trên đó còn `/quarry-crush/privacy.html` (Newgame) và
+`/candy-factory/privacy.html` (Loopsort), không nằm trong `site/`. Deploy thay CẢ SITE bằng thư
+mục được deploy, nên chạy lệnh dưới từ `site/` như hiện tại là xoá hai trang đó. Trước khi deploy,
+đọc danh sách file thật (`node store/crazygames/hosting-files.mjs hop-n-7d1af` trong repo Loopsort)
+và đặt mọi file khác vào đúng đường dẫn trong `site/` — xem README của Loopsort, mục CrazyGames.
+
 ```bash
 npx firebase-tools login
 npx firebase-tools deploy --only hosting

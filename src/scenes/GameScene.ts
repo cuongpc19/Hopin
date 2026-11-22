@@ -8489,18 +8489,15 @@ export class GameScene extends Phaser.Scene {
           .setLetterSpacing(0.6)
           .setDepth(D + 1)
       );
-      const remain = Math.max(0, un.us[0].level - prog!.after);
-      objs.push(
-        this.add
-          .text(bxEnd, sy + 15, remain <= 0 ? tr("unlockNow") : remain === 1 ? tr("unlockIn1") : trf("unlockIn", { n: remain }), {
-            fontFamily: "Arial, sans-serif",
-            fontStyle: "bold",
-            fontSize: remain <= 0 ? "12px" : "13px",
-            color: remain <= 0 ? "#ffd95e" : "#b9bee6",
-          })
-          .setOrigin(1, 0.5)
-          .setDepth(D + 1)
-      );
+      // TỈ LỆ %, không phải "còn N level" (user 2026-08-19). Con số chạy cùng thanh trong lúc
+      // tween, nên nó là cách đọc của chính thanh chứ không phải một nhãn rời.
+      const pctTxt = this.add
+        .text(bxEnd, sy + 15, "0%", {
+          fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "13px", color: "#b9bee6",
+        })
+        .setOrigin(1, 0.5)
+        .setDepth(D + 1);
+      objs.push(pctTxt);
 
       const bw2 = bxEnd - bx, by = sy + 30, bh = 10;
       const track = this.add.graphics().setDepth(D + 1);
@@ -8511,6 +8508,8 @@ export class GameScene extends Phaser.Scene {
       objs.push(fill);
       const drawFill = (f: number) => {
         if (closed) return; // modal đã đóng → graphics đã destroy, đụng vào là nổ
+        const p = Math.round(Math.max(0, Math.min(1, f)) * 100);
+        pctTxt.setText(`${p}%`).setColor(p >= 100 ? "#ffd95e" : "#b9bee6");
         fill.clear();
         if (f <= 0) return;
         const w = Math.max(bh, bw2 * Math.min(1, f));
@@ -8519,16 +8518,8 @@ export class GameScene extends Phaser.Scene {
         fill.fillStyle(0xffd95e, 0.9); // gloss nửa trên, cùng tông với banner vàng
         fill.fillRoundedRect(bx + 2, by + 2, Math.max(1, w - 4), bh * 0.36, bh * 0.18);
       };
-      // Vạch chia nằm TRÊN cả track lẫn fill, nên phần chưa đầy cũng thấy còn mấy ô.
-      // Chỉ chia ô khi quãng NGẮN. Thanh rộng 284px nên 12 ô vẫn còn 23px/ô, đọc được; quãng
-      // L21→L40 dài 19 level thì 19 vạch thành vụn như răng lược — để thanh liền, người chơi
-      // đọc con số bên phải.
-      if (un.span > 1 && un.span <= 12) {
-        const ticks = this.add.graphics().setDepth(D + 3);
-        ticks.fillStyle(0x2f3357, 1);
-        for (let i = 1; i < un.span; i++) ticks.fillRect(bx + (bw2 * i) / un.span - 1.5, by, 3, bh);
-        objs.push(ticks);
-      }
+      // ⚠ Ở ĐÂY TỪNG CÓ vạch chia thanh thành từng ô = từng level. Bỏ đi cùng lúc với việc đổi
+      // sang %: vạch là cách ĐẾM LEVEL, mà thanh giờ đọc bằng tỉ lệ.
       const f0 = (prog!.before - un.from) / un.span;
       const f1 = (prog!.after - un.from) / un.span;
       drawFill(f0);

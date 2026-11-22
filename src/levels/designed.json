@@ -787587,11 +787587,13 @@
     "chests": [
       {
         "color": 10,
-        "count": 130
+        "count": 130,
+        "pairId": 0
       },
       {
         "color": 0,
-        "count": 107
+        "count": 107,
+        "pairId": 0
       },
       {
         "color": 10,
@@ -787603,13 +787605,11 @@
       },
       {
         "color": 7,
-        "count": 33,
-        "pairId": 0
+        "count": 33
       },
       {
         "color": 17,
-        "count": 31,
-        "pairId": 0
+        "count": 31
       },
       {
         "color": 0,
@@ -792664,19 +792664,67 @@
     "chests": [
       {
         "color": 10,
-        "count": 130
+        "count": 24
       },
       {
         "color": 10,
-        "count": 60
+        "count": 24
+      },
+      {
+        "color": 10,
+        "count": 24
+      },
+      {
+        "color": 10,
+        "count": 24
+      },
+      {
+        "color": 10,
+        "count": 24
+      },
+      {
+        "color": 10,
+        "count": 24
+      },
+      {
+        "color": 10,
+        "count": 23
+      },
+      {
+        "color": 10,
+        "count": 23
       },
       {
         "color": 14,
-        "count": 101
+        "count": 26
+      },
+      {
+        "color": 14,
+        "count": 25
+      },
+      {
+        "color": 14,
+        "count": 25
+      },
+      {
+        "color": 14,
+        "count": 25
       },
       {
         "color": 11,
-        "count": 91
+        "count": 23
+      },
+      {
+        "color": 11,
+        "count": 23
+      },
+      {
+        "color": 11,
+        "count": 23
+      },
+      {
+        "color": 11,
+        "count": 22
       },
       {
         "color": 17,
@@ -792685,7 +792733,23 @@
       },
       {
         "color": 14,
-        "count": 134
+        "count": 27
+      },
+      {
+        "color": 14,
+        "count": 27
+      },
+      {
+        "color": 14,
+        "count": 27
+      },
+      {
+        "color": 14,
+        "count": 27
+      },
+      {
+        "color": 14,
+        "count": 26
       },
       {
         "color": 12,
