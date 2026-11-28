@@ -1,7 +1,7 @@
 {
-  "name": "hop-in",
+  "name": "hamster-feast",
   "version": "0.1.0",
-  "description": "Hop In! - conveyor color-shooter puzzle game (Phaser 3 + TS + Vite)",
+  "description": "Hamster Feast - hamsters fetch crumbs from a pixel picture, colour-queue puzzle (Phaser 3 + TS + Vite)",
   "type": "module",
   "scripts": {
     "dev": "vite",

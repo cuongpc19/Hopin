@@ -5,7 +5,7 @@
 // a palette PNG. This alone cuts the deployed art from ~32MB to a few MB, which is
 // the real reason the game felt slow to load on Netlify.
 import sharp from "sharp";
-import { readdirSync, statSync, rmSync, renameSync, existsSync } from "node:fs";
+import { readdirSync, statSync, rmSync, renameSync, existsSync, readFileSync } from "node:fs";
 import { join, extname, basename } from "node:path";
 
 const ART_DIR = "dist/art";
@@ -43,6 +43,40 @@ for (const junk of ["Notused", "level art", "tmp", "newbackground"]) {
     rmSync(p, { recursive: true, force: true });
     console.log(`[optimize-art] removed dist/art/${junk}`);
   }
+}
+// Ở GỐC dist/ (2026-11-24, lúc build nộp CrazyGames): tài liệu/khuôn mẫu voxel (.md/.ts, game không tải —
+// chỉ được nhắc trong chú thích GameScene) và trang xem thử hamster của dev. Không thuộc gói nộp.
+for (const junk of ["pixel-voxel-rendering", "hamster-preview.html"]) {
+  const p = join(ART_DIR, "..", junk);
+  if (existsSync(p)) {
+    rmSync(p, { recursive: true, force: true });
+    console.log(`[optimize-art] removed dist/${junk}`);
+  }
+}
+// ẢNH KHÔNG CÒN LỆNH NẠP NÀO (2026-11-24, user: "dọn đi rồi build lại"): poster/bìa "Hop in", nền cũ,
+// icon booster/xu/nav cũ (bản hamster nằm ở art/hamster/ui), nguồn tô ô gạch, poster bản B, ảnh xem thử.
+// Đã grep từng tên trong src/ + index.html: 0 chỗ nạp.
+const UNUSED = [
+  "background2.jpg", "backgroundHome.png", "booster-add.png", "booster-hand.png", "booster-magnet.png", "booster-refresh.png",
+  "car-complete.png", "coin", "coin.png", "daily-challenge.png", "hamster/hamster-cheer-band.png", "hamster/hamster-cheer-body.png",
+  "hamster/splash-b.jpg", "hamster/ui/icon-speed.png", "hopin.png", "hopin2.jpg", "nav-shop.png", "nav-trophy.png",
+  "outofspace.png", "ovuong2.jpg", "slime/tile-gloss.png", "slime3D.png", "slimeHome.png", "splash-hopin.jpg",
+];
+// ẢNH GAME XE: GameScene.preload chỉ nạp khi CÒN level xe (CAR_ART = DEV || crumb < LEVEL_COUNT). Bản build
+// mà mọi level là hamster thì bỏ khỏi gói luôn — đọc lại đúng điều kiện đó từ dữ liệu.
+const crumbN = Object.keys(JSON.parse(readFileSync("src/levels/crumb.json", "utf8"))).length;
+const levelN = Number((readFileSync("src/game/level.ts", "utf8").match(/export const LEVEL_COUNT = (\d+)/) ?? [])[1] ?? 1e9);
+if (crumbN >= levelN) {
+  UNUSED.push("background.png", "road-straight.png", "road-corner.png", "ocho.png", "start-signal.png", "victory.png",
+    "outofspace-cropped.png", "car-vip.png", "rock-hard.png", "rock-soft.png", "rock-soft-cracked.png", "wood.png",
+    "car-hammer.png", "car-wood.png");
+  for (let i = 0; i < 19; i++) UNUSED.push(`car-${i}.png`, `slime-${i}.png`);
+  UNUSED.push("slime"); // cả thư mục ô gạch keycap (tile-*.png) — chỉ bàn xe dùng
+}
+{
+  let n = 0;
+  for (const f of UNUSED) { const p = join(ART_DIR, f); if (existsSync(p)) { rmSync(p, { recursive: true, force: true }); n++; } }
+  console.log(`[optimize-art] removed ${n} unused art files${crumbN >= levelN ? ` (incl. car-game art: all ${levelN} levels are hamster)` : ""}`);
 }
 
 // ---- Cars & runner slimes → power-of-two, so they finally get MIPMAPS ---------------

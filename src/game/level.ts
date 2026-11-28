@@ -3,6 +3,7 @@ import { DESIGNED_LEVELS } from "../levels/designed";
 import { AB_LEGACY_LEVELS } from "../levels/abLegacy";
 import { planCLevel, planCHard } from "./planC";
 import { abUseLegacy } from "./ab";
+import { crumbTier } from "./crumb";
 
 // A "chest" collects keys of its own color. `count` = how many keys it needs.
 // `kind` picks what it can collect: "color" (default) grabs same-colour slimes,
@@ -16,6 +17,10 @@ export interface Chest {
   // until it reaches the FRONT of its queue column, where it flips face-up. Pure
   // perception (the data keeps the real colour); the reveal happens in GameScene.
   buried?: boolean;
+  // Cột hàng chờ (0-based) — trang design sửa TỪNG CỘT riêng nên các cột có thể dài khác nhau
+  // (user 2026-11-24, qua pixel-flow-19). Thứ tự trong một cột = thứ tự trong mảng chests.
+  // Không có → i % lanes như cũ.
+  lane?: number;
 }
 
 // Obstacle cell codes in `board` (kept well above the colour range 0..18 so old
@@ -36,7 +41,10 @@ export interface Chest {
  * Hàng xe của L36-586 dựng theo cùng một luật: mốc B 30-50 cho level chia hết cho 5, 60-100 cho
  * phần còn lại — xem hai commit "Rebuild every queue from level 36" và "Add 300 levels".
  */
-export const LEVEL_COUNT = 586;
+// HAMSTER FEAST có 100 level (user 2026-11-24: "game đến 100 level là ok. Sau level 100 thông báo game đã
+// hết level, đang cập nhật level"). Thắng L100 → pf_current = 101 → Home hiện ô HẾT LEVEL + thẻ báo
+// (LevelSelectScene.showAllDone). Trước đây 586 (bộ level xe cũ, vẫn nằm trong designed.json).
+export const LEVEL_COUNT = 100;
 
 export const HARD_ROCK = 90;
 export const BIG_HARD = 95;
@@ -151,6 +159,9 @@ const SUPER_GATES = new Set([35]);
 // mang nhãn nào — đúng cái mà chú thích SUPER_GATES bên trên gọi là "người chơi đọc thành game
 // hỏng chứ không phải level khó".
 export function levelDifficulty(n: number): Difficulty {
+  // HAMSTER: level nào ghi nhãn trong crumb.json thì nhãn đó thắng (nhãn đi theo bàn khi đổi chỗ level).
+  const ct = crumbTier(n);
+  if (ct) return ct;
   // Phương án C dựng đường cong khác: L5 và L10 ở đó nhận bàn khó thật, nên chúng phải có nhãn.
   // Chỉ khi cờ `?planc=1` bật — luật bên dưới giữ nguyên cho bản thường.
   if (planCHard(n)) return "hard";

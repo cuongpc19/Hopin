@@ -21,6 +21,12 @@ import { planCSource, planCLevel } from "../game/planC";
 import { DESIGNED_LEVELS } from "../levels/designed";
 import { drawVoxelCube, voxelFrontOverlap, setVoxelFrontRatio } from "../render/voxelCube";
 import { tileButton } from "../game/ui";
+import { crumbLevel, CrumbBoard, CRUMB_LEVEL_COUNT } from "../game/crumb";
+import { preloadHamsterUI, themedCard, themedButton, themedToggle, dimmer, fit, FONT as UI_FONT, PAL } from "../game/hamsterUI";
+import { loginState, claimLogin, LOGIN_DAYS, LOGIN_FROM_LEVEL } from "../game/dailyLogin";
+import { CrumbView } from "../game/crumbView";
+import { HamsterFleet } from "../game/hamsterFleet";
+import { hamsterSheet, HAM_SRC } from "../game/hamsterTint";
 import { Audio } from "../game/audio";
 import { t as tr, tf as trf, getLang, setLang } from "../game/i18n";
 import { getLives, spendLife, showHeartsModal, canEnterLevel, graceMsLeft } from "../game/lives";
@@ -61,6 +67,51 @@ export function setPageBackground(color: number) {
   } catch {
     /* no DOM (tests) — nothing to paint */
   }
+}
+
+/**
+ * Nền TRANG là một ẢNH, kéo dài sang hai bên canvas (user 2026-11-22: "ở màn desktop thì
+ * background rộng dài ra cả 2 bên"). `auto 100%` + căn giữa = ảnh cao đúng chiều cao cửa sổ,
+ * cùng tỉ lệ với ảnh nền vẽ TRONG canvas (FIT theo chiều cao, cover giữa) → chỗ giáp canvas
+ * liền mạch. Cửa sổ rộng hơn ảnh thì lặp ngang (vân gỗ nằm ngang nên mối nối khó thấy).
+ */
+export function setPageBackgroundImage(url: string, color: number) {
+  // MỘT ảnh lớn phủ kín cửa sổ (user 2026-11-22: "background cho desktop là 1 ảnh to chứ k phải ảnh ghép").
+  const css = `#${color.toString(16).padStart(6, "0")} url("${url}") center center / cover no-repeat`;
+  try {
+    document.body.style.background = css;
+    document.documentElement.style.background = css;
+  } catch {
+    /* no DOM */
+  }
+}
+/**
+ * Xoá tiến trình để chơi lại từ Level 1 — dùng CHUNG cho menu trong màn chơi và menu Home
+ * (user 2026-11-22: "menu có thêm nút reset progress để chơi lại từ đầu level 1").
+ */
+export function wipeProgress() {
+  try {
+    platform.storage.setItem("pf_progress", "1");
+    platform.storage.setItem("pf_current", "1");
+    [
+      "pf_twin_intro", "pf_rock_intro", // one-time intros explain themselves again
+      // Starting over means a FRESH WALLET AND EMPTY BOOSTERS (user 2026-08-02). Carrying
+      // a full run's gold and boosters back to level 1 would trivialise the early levels,
+      // and boosters would sit unlocked long before the levels that are meant to grant them.
+      "pf_gold", "pf_boost_gifted", "pf_boost_counts",
+      "pf_rewarded", // per-level first-clear payouts, so the gold can be earned again
+      "pf_speed", "pf_tut_speed", // hamster: về lại x1 và xem lại tutorial x2 ở L1
+      // XOÁ TOÀN BỘ (user 2026-11-24: "restart from level 1… chưa xóa toàn bộ process của user,
+      // user vẫn còn coin và booster"): cả sự kiện Cỏ 4 lá, thử thách hằng ngày, quà đăng nhập,
+      // cờ intro socola, và TIM về đầy như người mới. Chỉ giữ cài đặt (ngôn ngữ, nhạc, âm thanh)
+      // và mã thiết bị / nhóm thử nghiệm.
+      "pf_event_rocks", "pf_event_claimed",
+      "pf_daily_idx", "pf_daily_day", "pf_daily_run", "pf_daily_done",
+      "pf_login",
+      "pf_choco_intro", "pf_freeselect",
+      "pf_lives", "pf_lives_next", "pf_grace_until",
+    ].forEach((k) => platform.storage.removeItem(k));
+  } catch { /* storage unavailable — nothing to reset */ }
 }
 const _aspect =
   typeof window !== "undefined" && window.innerWidth > 0
@@ -355,7 +406,7 @@ const BOOSTERS: BoosterDef[] = [
     desc: "Instantly send out ANY car from the queue — skip the front-only rule.",
   },
   {
-    key: "refresh", img: "booster-refresh", label: "Shuffle", cost: 300, unlock: 16,
+    key: "refresh", img: "booster-refresh", label: "Shuffle", cost: 300, unlock: 17, // L17 (user 2026-11-24: "booster shuffle chuyển sang level 17"; trước L16)
     title: "New Booster: Shuffle!",
     desc: "Re-rolls the colors of the queued cars, bringing up a color you need.",
   },
@@ -407,7 +458,8 @@ function firstContentLevels(): FirstOf {
 function unlockLadder(): UnlockDef[] {
   const c = firstContentLevels();
   const add = BOOSTERS.find((b) => b.key === "add");
-  const list: UnlockDef[] = [{ level: DAILY_UNLOCK_LEVEL, name: "Daily Challenge", img: "daily-icon" }];
+  // Thử thách hằng ngày đang ẨN ở Home (user 2026-11-24) → không quảng cáo nó trên thanh mở khoá.
+  const list: UnlockDef[] = crumbLevel(1) ? [] : [{ level: DAILY_UNLOCK_LEVEL, name: "Daily Challenge", img: "daily-icon" }];
   if (add) list.push({ level: add.unlock, name: add.label, img: add.img });
   // 🔥 chứ không phải 💀 (user 2026-08-19): cùng ký hiệu với nhãn HARD trong game nên người chơi đọc
   // ra ngay là "level khó", và thanh chỉ bao giờ hiện mốc super hard nên không lẫn với tier hard.
@@ -419,8 +471,11 @@ function unlockLadder(): UnlockDef[] {
       labelKey: "unlockNextHard", // mốc này không phải "tính năng mới" — nó là một bàn khó
     });
   // Ô đá dùng chính texture ô đá trong bàn (makeRockTile dựng sẵn ở create, mọi level đều có).
-  if (c.rock !== null) list.push({ level: c.rock, name: "slime đá", img: WALL_TEXTURE, emoji: "🪨" });
-  if (c.choco !== null) list.push({ level: c.choco, name: "socola", emoji: "🍫" });
+  // HAMSTER (user 2026-11-24: "bỏ các obstacle k còn phù hợp nữa như board có 2 lớp màu trên và
+  // dưới, hard rock"): game hamster không có đá/socola → không quảng cáo chúng trên thanh mở khoá.
+  const hamster = !!crumbLevel(1);
+  if (!hamster && c.rock !== null) list.push({ level: c.rock, name: "slime đá", img: WALL_TEXTURE, emoji: "🪨" });
+  if (!hamster && c.choco !== null) list.push({ level: c.choco, name: "socola", emoji: "🍫" });
   return list.sort((a, b) => a.level - b.level);
 }
 
@@ -462,6 +517,19 @@ export class GameScene extends Phaser.Scene {
   // keys[r*cols+c] = the key display object, or null once collected
   private keys: (Phaser.GameObjects.Container | null)[] = [];
   private keysRemaining = 0;
+  // ---- HAMSTER mode (user 2026-11-22) -------------------------------------------------------
+  // Level có ảnh mịn trong src/levels/crumb.json chơi bằng HAMSTER thay cho xe: bấm khối ở ô chờ
+  // → hamster cùng màu lần lượt ra khỏi nhà, theo làn quanh tranh tới mẩu bánh gần nhất, khuân
+  // về. Hàng chờ, ô chờ (khoá ô), khối đôi/ba, booster, HUD, modal… giữ NGUYÊN như bản xe.
+  // Level không có ảnh mịn vẫn chạy bản xe.
+  private crumb?: CrumbBoard;
+  private crumbView?: CrumbView;
+  private fleet?: HamsterFleet<ChestView>;
+  /** Khối đang "ra đường" (đang gửi hamster) — tương đương xe đang chạy trên ray. */
+  private fetching = new Set<ChestView>();
+  /** Mặt khay (màn hình) — để đo hamster có đi ra ngoài khay không. */
+  private trayRect?: { x: number; y: number; w: number; h: number };
+  private fetchState = new Map<ChestView, { timer: number; noTargetSince: number }>();
   // Cells whose slime is still a hidden "?" (real colour unknown to the player, in
   // level.hidden). Untargetable until a 4-neighbour opens, then revealed.
   private hiddenSet = new Set<number>();
@@ -634,6 +702,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   preload() {
+    // ẢNH GAME XE (xe, slime, ô gạch, đường đua, ô chờ cỏ, cột đèn, hero thắng/thua kiểu xe, chướng ngại):
+    // bản BUILD bỏ hẳn khi mọi level là hamster (user 2026-11-24: "dọn đi rồi build lại"). Chế độ hamster
+    // không vẽ chúng (bàn = CrumbView, khối = blockTexture, ô chờ = slot-simple, thắng/thua = pop-up
+    // hamster); thiếu ô gạch / chướng ngại thì create() tự vẽ thay; trimTexture bỏ qua texture thiếu.
+    // Bản DEV vẫn nạp đủ (trang /editor-xe, ?level=>100 còn chơi level xe).
+    const CAR_ART = import.meta.env.DEV || CRUMB_LEVEL_COUNT < LEVEL_COUNT;
+    if (CAR_ART) {
     this.load.image("background", "art/background.png");
     this.load.image("road-straight", "art/road-straight.png");
     this.load.image("road-corner", "art/road-corner.png");
@@ -647,23 +722,30 @@ export class GameScene extends Phaser.Scene {
     // tr("reviveDesc") below, where it can be corrected and translated. The uncropped
     // original is still in public/art/outofspace.png.
     this.load.image("out-of-space", "art/outofspace-cropped.png");
+    }
     this.load.image("heart-icon", "art/heart.png?v=1"); // hearts panel art (shared with Home)
-    this.load.image("car-vip", "art/car-vip.png"); // golden/purple VIP car for the Magnet booster
-    this.load.image("daily-icon", "art/daily-challenge.png"); // icon mốc Thử Thách ở thanh sắp mở khoá
+    // HAMSTER (level có ảnh mịn, src/levels/crumb.json): sheet đi bộ gốc (đổi màu lúc chạy,
+    // hamsterTint.ts), mẩu bánh vụn để tint, nhà bánh mì.
+    this.load.image(HAM_SRC, "art/hamster/ham-walk-src.png");
+    this.load.image("ham-crumb", "art/hamster/crumb.png");
+    this.load.image("ham-house", "art/hamster/house.png");
+    preloadHamsterUI(this); // HAMSTER: ảnh menu / pop-up theo theme (src/game/hamsterUI.ts)
+    if (CAR_ART) this.load.image("car-vip", "art/car-vip.png"); // golden/purple VIP car for the Magnet booster
+    this.load.image("daily-icon", "art/hamster/ui/daily.png"); // icon mốc Thử Thách ở thanh sắp mở khoá
     for (const b of ["add", "hand", "refresh", "magnet"]) {
-      this.load.image(`booster-${b}`, `art/booster-${b}.png`);
+      this.load.image(`booster-${b}`, `art/hamster/ui/booster-${b}.png`); // chủ đề hamster (ChatGPT vẽ, 2026-11-22) — không còn hình xe
     }
     // Obstacle tiles + the special cars. Any of these with no PNG yet falls back to
     // a procedurally-drawn placeholder (detected in create(), see makePlaceholderTexture),
     // so obstacle levels are fully playable before the real art is dropped in.
-    for (const k of OBSTACLE_ART_KEYS) this.load.image(k, `art/${k}.png?v=2`); // ?v= cache-buster: bump when obstacle art (rock-hard, …) changes
+    if (CAR_ART) for (const k of OBSTACLE_ART_KEYS) this.load.image(k, `art/${k}.png?v=2`); // ?v= cache-buster: bump when obstacle art (rock-hard, …) changes
     // A colour whose slime-*.png doesn't exist yet (e.g. the expanded palette 11-18)
     // is drawn procedurally in create() so its tiles still render.
     this.load.on("loaderror", (file: Phaser.Loader.File) => {
       if (file.key.startsWith("slime-")) this.missingSlime.add(parseInt(file.key.slice(6), 10));
       else this.missingArt.add(file.key);
     });
-    for (let i = 0; i < COLORS.length; i++) {
+    if (CAR_ART) for (let i = 0; i < COLORS.length; i++) {
       this.load.image(`slime-${i}`, `art/slime-${i}.png`);
       this.load.image(`car-${i}`, `art/car-${i}.png`); // one pre-coloured car per color id
       // Glossy keycap board-tile art (public/art/slime/tile-<id>.png). If present it
@@ -673,10 +755,12 @@ export class GameScene extends Phaser.Scene {
     }
     // XU VÀNG màn thắng (video mẫu IMG_6489). Art thật user sẽ gửi vào public/art/coin.png;
     // thiếu/hỏng → create() vẽ placeholder (makeCoinTexture).
-    this.load.image("coin-art", "art/coin.png");
+    this.load.image("coin-art", "art/hamster/ui/coin.png"); // HAMSTER: xu vàng in mặt hamster (ChatGPT) thay xu mặt slime
     // XE 3D vàng cho hero màn thắng (car-complete, user 2026-08-01) — thiếu thì hero
     // rơi về xe car-2 thường trong showWinModal.
-    this.load.image("car-complete", "art/car-complete.png");
+    this.load.image("car-complete", "art/hamster/ui/win-hero.png"); // HAMSTER: chú hamster nâng bánh thay xe vàng (giữ khoá cũ)
+    this.load.image("lose-hero", "art/hamster/ui/lose-hero.png"); // HAMSTER: chú hamster mệt bên hàng ô chờ đầy
+    this.load.image("bg-game", "art/hamster/ui/bg-game.jpg"); // nền mặt bàn gỗ
     // XU SAO cho pill ví góc trên-trái màn thắng (star.png, user 2026-08-01).
     this.load.image("star-icon", "art/star.png");
   }
@@ -698,8 +782,8 @@ export class GameScene extends Phaser.Scene {
     // green and read as a bare band above and below the play area (user 2026-08-02).
     // Paint both the camera and the page in the checkerboard's own base tone so those
     // bands blend into the tablecloth instead of framing it.
-    this.cameras.main.setBackgroundColor(BG_CHECKER_DARK);
-    setPageBackground(BG_CHECKER_DARK);
+    // HAMSTER: camera KHÔNG tô nền — canvas trong suốt, nền là ảnh lớn của trang (xem main.ts).
+    setPageBackgroundImage("art/hamster/ui/bg-desktop.jpg", 0xe0a764);
     this.gold = this.loadGold();
     // One-time wallet reset: everyone starts from a clean 0 (wipes leftover dev/test
     // gold once). After this, wins accumulate normally and the balance persists.
@@ -786,6 +870,8 @@ export class GameScene extends Phaser.Scene {
     dailyResetFromUrl();
     this.failedThisAttempt = false; // fresh entry from the map → a clean First-Try win is possible
     this.startLevel(this.startAt ?? (dq === "1" ? dailyEnter() : undefined) ?? fromUrl ?? 1);
+    // Cửa cho bot thử tự động (chỉ dev server, không vào bản build nào).
+    if (import.meta.env.DEV || (import.meta.env as unknown as Record<string, unknown>).VITE_HOOK) (window as unknown as { __gs: GameScene }).__gs = this; // VITE_HOOK=1: bản build THỬ cho bot (không dùng cho bản nộp)
 
     // ?win=1 — thắng ngay, CHỈ Ở DEV SERVER. Cố tình khoá sau import.meta.env.DEV chứ không
     // phải sau target: nó không được lọt vào BẤT KỲ bản build nào, kể cả bản web tự host, vì
@@ -874,6 +960,16 @@ export class GameScene extends Phaser.Scene {
     this.tutHand = undefined;
     this.tutBooster = undefined;
     this.carGroups = [];
+    // HAMSTER: startLevel chạy lại trong CÙNG scene (level kế / chơi lại) và children.removeAll()
+    // không huỷ object → huỷ đoàn cũ tường minh, dọn mọi trạng thái của nó.
+    this.fleet?.destroy();
+    this.fleet = undefined;
+    this.crumb = undefined;
+    this.crumbView = undefined;
+    this.fetching.clear();
+    this.fetchState.clear();
+    this.crumbInFlight = 0;
+    this.endRush = 1; // tăng tốc cuối ván không được mang sang level kế
 
     this.buildBackground();
     // Twin "hands" link. Sits ABOVE the board tiles (so it stays visible when it
@@ -883,6 +979,20 @@ export class GameScene extends Phaser.Scene {
     this.twinLinkG = this.add.graphics().setDepth(DEPTH_TWINLINK);
 
     this.level = makeLevel(levelNum);
+    // HAMSTER: level có ảnh mịn → hàng khối lấy từ crumb.json (hàng khối CŨ của level, số trên
+    // từng khối co giãn theo số mẩu — scripts/build-crumb.mjs). Giữ nguyên thứ tự, màu, khối
+    // đôi/ba. Lớp 2 / "?" / hộp socola chưa có ở ảnh mịn nên tắt cho level này.
+    {
+      const cl = crumbLevel(levelNum);
+      if (cl) {
+        this.crumb = new CrumbBoard(cl);
+        this.level.chests = cl.chests;
+        this.level.lanes = cl.lanes;
+        delete this.level.layer2;
+        delete this.level.hidden;
+        delete this.level.boxes;
+      }
+    }
     // XE "?" CHỈ TỪ L10 (user 2026-08-15). Trước đó nó ngửa mặt như xe thường: mấy màn đầu là
     // lúc người chơi đang học "bấm xe nào", mà xe "?" giấu cả màu lẫn số ghế nên nó biến bài học
     // ấy thành đoán mò. Hiện L2/L4/L6/L7/L8 đều đang có xe "?".
@@ -891,7 +1001,9 @@ export class GameScene extends Phaser.Scene {
     // tune (`buriedCount`) — sửa dữ liệu thì lượt tune sau lại mọc ra, sửa ở đây thì luật đứng yên.
     // Winrate KHÔNG đổi: cả hai mô hình mô phỏng đều bỏ qua cờ `buried` (LEVEL-DESIGN §1.4 gọi
     // đúng nó là "lever giả"), nên không phải tune lại gì.
-    if (levelNum < BURIED_FROM_LEVEL) for (const c of this.level.chests) delete c.buried;
+    // HAMSTER (user 2026-11-24: "khối ? ở level bao nhiêu có thì cứ hiện ra, k nhất thiết ở level 10"):
+    // level ảnh mịn giữ nguyên cờ `buried` ở MỌI level — người thiết kế đặt "?" ở đâu thì hiện ở đó.
+    if (!this.crumb && levelNum < BURIED_FROM_LEVEL) for (const c of this.level.chests) delete c.buried;
     // Vân tay NỘI DUNG level, chốt NGAY LÚC NẠP (board bị ăn dần trong lúc chơi nên tính sau
     // sẽ ra hash khác). Không có nó thì playlog chỉ ghi số level, mà một số level đã đổi nội
     // dung 5 lần trong một ngày — hiệu chuẩn `winrate-cal.mjs --fit` ghép ván cũ với board mới
@@ -901,7 +1013,8 @@ export class GameScene extends Phaser.Scene {
     // án C, của nhánh A, hay bàn gốc — ba nguồn cùng tranh nhau một số level, và đoán bằng mắt
     // thì sai (user 2026-08-18: "dùng link này sao bộ level vẫn như cũ nhỉ?" — hoá ra máy đang
     // bị khoá ở nhánh A). Vân tay in kèm để đối chiếu với scripts/genlib.mjs levelFingerprint.
-    if (import.meta.env.DEV) {
+    // ẨN MẶC ĐỊNH (user 2026-11-24: "ẩn luôn") — cần soi thì thêm ?sig=1 vào link dev.
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("sig")) {
       const src = planCSource(levelNum);
       this.add.text(4, GAME_H - 14, `L${levelNum} ${src} ${this.levelSig}`, {
         fontFamily: "monospace", fontSize: "10px", color: "#ffffff",
@@ -916,9 +1029,10 @@ export class GameScene extends Phaser.Scene {
     // SLAM: ALWAYS 5 waiting slots (the "Add" booster grows it to 6). No per-level bays.
     // Win when all REMOVABLE cells are gone (slimes + wood + soft rock). Hard rocks
     // stay forever and are not counted. A 2-layer cell counts TWICE (top + hidden bottom).
-    this.keysRemaining =
-      this.level.board.filter((v) => isRemovable(v)).length +
-      (this.level.layer2 ? this.level.layer2.filter((v) => v >= 0).length : 0);
+    this.keysRemaining = this.crumb
+      ? this.crumb.aliveCount // HAMSTER: thắng khi nhặt hết MẨU của ảnh mịn
+      : this.level.board.filter((v) => isRemovable(v)).length +
+        (this.level.layer2 ? this.level.layer2.filter((v) => v >= 0).length : 0);
     // "?" slimes start hidden (scene restart safe — rebuilt from the level data).
     this.hiddenSet.clear();
     if (this.level.hidden) this.level.hidden.forEach((v, i) => { if (v >= 0) this.hiddenSet.add(i); });
@@ -941,7 +1055,7 @@ export class GameScene extends Phaser.Scene {
     const gBoard = 14; // khe board→hàng chờ, nhỏ để hàng chờ GẦN SÁT board (user 2026-08-02)
     const gSlots = 18;
     const gInv = 10; // small gap — the freed space goes into the row-3 peek, not empty air
-    const boostH = 78;
+    const boostH = 108; // HAMSTER: nút booster 1.5× (78px) + nhãn "Lv N" bên dưới
     const margin = 6;
 
     // ---- Bottom cluster: laid out BOTTOM-UP so the boosters can never be lost -------
@@ -963,9 +1077,13 @@ export class GameScene extends Phaser.Scene {
 
     // Cluster at design size = bays + two full queue rows + a peek of the third + boosters.
     // (Two rows plus the peek is the intended queue; on the APK the third row never showed.)
-    const designPeek = Math.round(chest * 0.8);
+    // HAMSTER: thấy NỬA Ô của hàng thứ 3 (user 2026-11-22: "người chơi vẫn thấy được 1 nửa ô của
+    // hàng thứ 3 nhé (tức là người chơi đã biết hàng thứ 3 màu gì)"). peek đo từ ĐÁY hàng 2, nên phải
+    // cộng cả khe giữa hai hàng. Ô chờ hamster to 1.3× (xem slotSize dưới) cũng phải tính vào đây —
+    // trước đây không tính nên phần dư bị ăn mất và hàng 3 chỉ còn một vệt ~20% ô.
+    const designPeek = this.crumb ? INV_GAP_Y + Math.round(chest * 0.5) + 8 : Math.round(chest * 0.8);
     const designRegion = (rows: number, pk: number) => (rows - 1) * (chest + INV_GAP_Y) + chest + pk + 8;
-    const designCluster = SLOT_SIZE + gSlots + designRegion(2, designPeek) + gInv + boostH;
+    const designCluster = SLOT_SIZE * (this.crumb ? 1.3 : 1) + gSlots + designRegion(2, designPeek) + gInv + boostH;
     const avail = GAME_H - clusterTop - margin;
     // A tall phone leaves slack the queue is no longer allowed to eat (MAX_VIS_ROWS
     // below), so let the cluster GROW into it rather than leaving a dead band above
@@ -975,7 +1093,8 @@ export class GameScene extends Phaser.Scene {
     const rowSpan = (perRow - 1) * (CAR_SIZE + INV_GAP_X) + CAR_SIZE;
     const sMax = Phaser.Math.Clamp((GAME_W - 24) / rowSpan, 1, 1.25);
     const s = Phaser.Math.Clamp(avail / designCluster, CLUSTER_MIN_SCALE, sMax);
-    this.slotSize = Math.round(SLOT_SIZE * s);
+    // HAMSTER: ô chờ TO hơn ~1.3× (user 2026-11-22: "các ô này vẫn hơi bé") — hàng chờ bên dưới tự dịch xuống.
+    this.slotSize = Math.round(SLOT_SIZE * s * (this.crumb ? 1.3 : 1));
     this.chestSize = Math.round(chest * s);
     this.invGapX = Math.round(INV_GAP_X * s);
     this.invGapY = Math.round(INV_GAP_Y * s);
@@ -1007,9 +1126,11 @@ export class GameScene extends Phaser.Scene {
     // hint that more cars are queued below. Give the last row back in that case — two rows
     // plus a clear peek reads better than three rows that look like the whole queue.
     if (peek < 14 && vis > 2) { vis--; peek = invAvail - regionOf(vis, 0); }
-    this.invPeek = Phaser.Math.Clamp(peek, 0, Math.round(designPeek * s));
+    // HAMSTER: hàng 3 lộ ~nửa ô trên MỌI máy (điện thoại dư chỗ thì cũng không lộ hơn ~55%).
+    this.invPeek = Phaser.Math.Clamp(peek, 0, this.crumb ? this.invGapY + Math.round(this.chestSize * 0.55) : Math.round(designPeek * s));
     this.buildInventory(invTop, perRow, vis); // zone 3
     this.buildBoosters(boosterTop, boostHS); // zone 4
+    // (Nút x1/x2 của hamster nằm ở thanh trên cùng, chỗ ô xu cũ — xem buildTopBar.)
 
     // Gift + tutorialise any booster whose unlock level this level reaches.
     this.checkBoosterUnlocks(levelNum);
@@ -1027,7 +1148,10 @@ export class GameScene extends Phaser.Scene {
     startAnalytics();
     track("level_start", { level: levelNum, tier: levelDifficulty(levelNum) });
     noteSessionLevel(levelNum); // để dòng `end` của phiên biết đã đi tới đâu — xem telemetry.ts
-    if (levelNum === 1) this.startTutorial(); // gentle intro guidance
+    // HAMSTER: L1 GIỮ tutorial bàn tay chỉ vào khối đầu hàng nhưng KHÔNG chữ (user 2026-11-24: "ở level 1, giữ
+    // tutorial click vào ô để hamster ra, chỉ bỏ chữ thôi" — showTutHint tự bỏ chữ ở L1-5); L2 không intro.
+    if (this.crumb && levelNum === 2) { /* không intro */ }
+    else if (levelNum === 1) this.startTutorial(); // gentle intro guidance
     else if (this.maybeShowChocoIntro()) { /* first chocolate level → 3-step walkthrough */ }
     else if (this.maybeShowHardRockIntro()) { /* first hard-rock level → explain the rock */ }
     else this.maybeShowTwinIntro(); // first level with a twin pair → explain twin cars
@@ -1037,6 +1161,8 @@ export class GameScene extends Phaser.Scene {
     // Không modal mở màn nào bật → ván sống thật từ đây. (Có modal thì setter tutPaused đã
     // gameplayStop ngay sau lời gọi ở trên, và sẽ tự gameplayStart lại lúc người chơi đóng nó.)
     if (!this.tutPaused) platform.gameplayStart();
+    // QUÀ ĐĂNG NHẬP (user 2026-11-24) — mở sau một nhịp để bàn kịp hiện ra trước.
+    if (this.crumb) this.time.delayedCall(700, () => this.maybeShowDailyLogin());
   }
 
   // ---- Chocolate-box intro (first level with a box, whichever one that is) ----
@@ -1170,6 +1296,9 @@ export class GameScene extends Phaser.Scene {
   // Fires once, on the first hard-rock level the player reaches (L23 by design, but any
   // rock level if they jumped ahead). Deduped by a localStorage flag, like the twin intro.
   private maybeShowHardRockIntro(): boolean {
+    // HAMSTER: ảnh mịn không có đá — bàn XE cũ cùng số level vẫn nằm trong this.level.board nên
+    // trước đây L31 hiện "Đá Cứng!" (user 2026-11-24: "bỏ các obstacle k còn phù hợp nữa").
+    if (this.crumb) return false;
     const hasRock = this.level.board.some((v) => isObstacle(v) && obstacleKind(v) === "hard");
     if (!hasRock) return false;
     let shown = false;
@@ -1275,7 +1404,7 @@ export class GameScene extends Phaser.Scene {
     if (!front) return;
     // SLAM (L1 mới): dạy 2-hop — bấm xe → chiếm Ô CHỜ → lao ra ray. Các bước sau (khoá ô,
     // xe quay về) nối tiếp bằng sentinel 11-14 (xem launchFromInventory/updateSlotLocks/parkChest).
-    const msg = this.slamMode ? tr("tutTapCarSlam") : tr("tutTapCar");
+    const msg = this.slamMode ? tr(this.crumbText("tutTapCarSlam")) : tr("tutTapCar");
     this.showTutHint(front.container.x, front.container.y, msg, this.chestSize * 0.95);
   }
 
@@ -1290,6 +1419,9 @@ export class GameScene extends Phaser.Scene {
     // Điều kiện giờ chỉ còn "level này có nhóm xe nối dây", đúng cách intro socola làm. Cờ
     // pf_twin_intro lo phần chỉ hiện một lần, nên dời cặp đi đâu bài dạy cũng bám theo.
     if (this.carGroups.length === 0) return;
+    // HAMSTER L1-5 không có chữ tutorial: hoãn bài dạy khối nối dây tới level nối dây đầu tiên từ L6
+    // (return TRƯỚC khi ghi cờ pf_twin_intro, nên bài dạy vẫn hiện ở level đó).
+    if (this.crumb && this.levelNum <= 5) return;
     let shown = false;
     try {
       shown = platform.storage.getItem("pf_twin_intro") === "1";
@@ -1322,17 +1454,17 @@ export class GameScene extends Phaser.Scene {
     panel.lineStyle(4, 0x8a5a12, 1);
     panel.strokeRoundedRect(x0, y0, pw, ph, 20);
     const icon = this.add
-      .text(GAME_W / 2, y0 + 62, "🚗🤝🚙", { fontSize: "38px" })
+      .text(GAME_W / 2, y0 + 62, this.crumb ? "🟥🔗🟦" : "🚗🤝🚙", { fontSize: "38px" })
       .setOrigin(0.5)
       .setDepth(D + 2);
     const title = this.add
-      .text(GAME_W / 2, y0 + 118, tr("twinTitle"), {
+      .text(GAME_W / 2, y0 + 118, tr(this.crumbText("twinTitle")), {
         fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "22px", color: "#6a4a12",
       })
       .setOrigin(0.5)
       .setDepth(D + 2);
     const desc = this.add
-      .text(GAME_W / 2, y0 + 172, tr("twinDesc"), {
+      .text(GAME_W / 2, y0 + 172, tr(this.crumbText("twinDesc")), {
         fontFamily: "Arial, sans-serif", fontSize: "14px", color: "#6a4a12", align: "center",
         wordWrap: { width: pw - 44 },
       })
@@ -1368,13 +1500,17 @@ export class GameScene extends Phaser.Scene {
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     const radius = (Math.max(...xs) - Math.min(...xs)) / 2 + this.chestSize * 0.78;
     this.tutStep = 8; // group-launch step
-    this.showTutHint(cx, cy, tr("tutTwinLaunch"), radius);
+    this.showTutHint(cx, cy, tr(this.crumbText("tutTwinLaunch")), radius);
   }
 
   // Spotlight a spot on screen: freeze the game, dim everything AROUND a clear
   // circular "hole" (so only the target stays lit & tappable), and bob a hand +
   // label over it. The game resumes when clearTutHint() runs (the player acted).
-  private showTutHint(x: number, y: number, msg: string, radius = 40, labelAbove = true) {
+  // msg "" = không chữ (chỉ vòng sáng + bàn tay); handDx = tay lệch ngang (âm = sang trái, cho nút sát mép phải).
+  private showTutHint(x: number, y: number, msg: string, radius = 40, labelAbove = true, handDx = 20) {
+    // HAMSTER L1-5 (user 2026-11-24: "ngoài các tutorial của booster thì các chữ liên quan tutorial khác
+    // từ level 1-5 bỏ"): giữ tay chỉ + vòng sáng, bỏ chữ — trừ bài dạy booster (tutBooster đặt ngay trước).
+    if (this.crumb && this.levelNum <= 5 && !this.tutBooster) msg = "";
     this.clearTutHint();
     this.tutPaused = true;
     const D = 250;
@@ -1410,11 +1546,11 @@ export class GameScene extends Phaser.Scene {
 
     const ring = this.add.circle(x, y, r - 6).setStrokeStyle(4, 0xffe14a, 1).setDepth(D + 2);
     const hand = this.add
-      .text(x + 20, y + 18, "👆", { fontSize: "36px" })
+      .text(x + handDx, y + 18, "👆", { fontSize: "36px" })
       .setOrigin(0.5)
       .setDepth(D + 3);
     const ly = labelAbove ? y - (r + 24) : y + (r + 24);
-    const label = this.add
+    const label = msg === "" ? undefined : this.add
       .text(x, ly, msg, {
         fontFamily: "Arial, sans-serif",
         fontStyle: "bold",
@@ -1437,7 +1573,7 @@ export class GameScene extends Phaser.Scene {
       repeat: -1,
       ease: "Sine.inOut",
     });
-    this.tutObjs = [...mats, ring, hand, label];
+    this.tutObjs = label ? [...mats, ring, hand, label] : [...mats, ring, hand];
   }
 
   // A quick pop of the guiding hand when the player taps the dimmed area by mistake.
@@ -1478,6 +1614,7 @@ export class GameScene extends Phaser.Scene {
   // on its own. Unlike showTutHint it never freezes the game or demands a tap — used for the
   // "bay is locked" lesson so play continues while the car circles (user 2026-07-31).
   private tutFloatTip(x: number, y: number, msg: string) {
+    if (this.crumb && this.levelNum <= 5) return; // chú thích nổi = chỉ có chữ → L1-5 hamster bỏ hẳn
     const label = this.add
       .text(x, y - this.slotSize * 0.95, msg, {
         fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "14px",
@@ -1517,6 +1654,10 @@ export class GameScene extends Phaser.Scene {
   // dark navy board panel reads as a tray on a picnic cloth. Two tones only, kept low
   // in contrast so the bright board tiles stay the star.
   private buildBackground() {
+    // HAMSTER (2026-11-22): nền mặt bàn gỗ mật ong do ChatGPT vẽ, phủ kín màn (cover). Thiếu
+    // ảnh thì rơi về khăn caro cũ bên dưới.
+    // Nay nền là ảnh lớn của TRANG hiện xuyên canvas trong suốt → không vẽ gì ở đây.
+    if (this.textures.exists("bg-game")) return;
     const beige = BG_CHECKER_DARK; // ô caro TỐI — be trầm (user 2026-08-02, mã #E5D2BC)
     const sage = 0xf2e6d8; //  ô caro SÁNG — kem sáng (#F2E6D8)
     const g = this.add.graphics().setDepth(DEPTH_BG);
@@ -1615,6 +1756,9 @@ export class GameScene extends Phaser.Scene {
       gridH = rows * this.cell;
       this.gridX = cx - gridW / 2;
       this.gridY = cy - gridH / 2;
+      // HAMSTER: KHÔNG vẽ con đường (user 2026-11-22: "k cần vẽ cái đường đi bên ngoài") —
+      // hình học của nó vẫn giữ làm làn đi cho hamster.
+      if (this.crumb) { this.buildCrumbBoard(roadW); return; }
       this.buildRoadLoop(roadW);
     } else {
       // Three-sided arch: "arch" = ⊓ (open BOTTOM), "u" = ∪ (open TOP). Two straight
@@ -1697,6 +1841,140 @@ export class GameScene extends Phaser.Scene {
 
     this.buildTrack();
     this.buildStartSignal();
+  }
+
+  /** Tỉ lệ khối khi ngồi trong ô chờ. Level hamster: khối gần khít ô (ô to, khối vuông). */
+  private bayScale(): number {
+    return this.crumb ? (this.slotSize * 1.04 * 0.92) / (this.chestSize * 1.3) : (this.slotSize - 6) / this.chestSize;
+  }
+
+  /** Ô chờ đơn giản của level hamster: ô vuông kem-trắng bo góc, có bóng đáy. */
+  private ensureSimpleSlotTexture() {
+    if (this.textures.exists("slot-simple")) return;
+    // Kiểu ô trong video mẫu: mặt trắng, gờ dưới xám nhạt, góc bo tròn — cùng hình khối với khối màu.
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0x000000, 0.08).fillRoundedRect(6, 20, 118, 106, 26);
+    g.fillStyle(0xd9dee6, 1).fillRoundedRect(4, 16, 120, 106, 26);
+    g.fillStyle(0xffffff, 1).fillRoundedRect(4, 4, 120, 104, 26);
+    g.lineStyle(2, 0xe6e9ef, 1).strokeRoundedRect(5, 5, 118, 102, 25);
+    g.generateTexture("slot-simple", 128, 128);
+    g.destroy();
+  }
+
+  /**
+   * Khối của level hamster: Ô VUÔNG màu có số (user 2026-11-22: "thay bằng ô vuông như lúc nãy").
+   * Vẽ một lần mỗi màu: bóng đáy, gờ đậm phía dưới, mặt màu, vệt sáng trên.
+   */
+  private blockTexture(colorId: number): string {
+    const key = `ham-block-${colorId}`;
+    if (this.textures.exists(key)) return key;
+    // Kiểu khối trong video mẫu: mặt màu phẳng sáng dần lên trên, GỜ DƯỚI dày cùng tông đậm hơn,
+    // góc bo tròn. Số (vẽ ở makeChestView) màu trắng viền cùng tông đậm.
+    const c = COLORS[colorId] ?? 0xffffff;
+    const white = colorId === 8;
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0x000000, 0.1).fillRoundedRect(6, 20, 118, 106, 26);
+    g.fillStyle(white ? 0xd9dee6 : shade(c, 0.68), 1).fillRoundedRect(4, 16, 120, 106, 26);
+    g.fillStyle(c, 1).fillRoundedRect(4, 4, 120, 104, 26);
+    g.fillStyle(0xffffff, white ? 0 : 0.12).fillRoundedRect(10, 8, 108, 48, 20);
+    g.lineStyle(2, white ? 0xe6e9ef : shade(c, 0.86), 1).strokeRoundedRect(5, 5, 118, 102, 25);
+    g.generateTexture(key, 128, 128);
+    g.destroy();
+    return key;
+  }
+
+  // HAMSTER: khay + tranh mẩu bánh + nhà + đoàn hamster, đặt vào đúng khung của board xe.
+  // Gọi từ nhánh vòng vuông của buildBoard SAU khi đã có beltLeft/Right/Top/Bottom & roadRadius.
+  private buildCrumbBoard(roadW: number) {
+    const board = this.crumb!;
+    const cx = (this.beltLeft + this.beltRight) / 2, cy = (this.beltTop + this.beltBottom) / 2;
+    // Khay: phủ cả dải làn để hamster đi trên mặt khay chứ không giẫm lên khăn caro.
+    const half = roadW / 2 + 4;
+    const tx = this.beltLeft - half, ty = this.beltTop - half;
+    const tw = this.beltRight - this.beltLeft + 2 * half, th = this.beltBottom - this.beltTop + 2 * half;
+    const trad = this.roadRadius + half;
+    const g = this.add.graphics().setDepth(-60);
+    g.fillStyle(0xb98a5a, 1).fillRoundedRect(tx, ty + 4, tw, th, trad); // bóng đáy khay
+    g.fillStyle(0xd9b48a, 1).fillRoundedRect(tx, ty, tw, th, trad); // vành gỗ
+    g.fillStyle(0xf3e4c8, 1).fillRoundedRect(tx + 7, ty + 7, tw - 14, th - 14, Math.max(8, trad - 7)); // mặt khay
+    this.trayRect = { x: tx + 7, y: ty + 7, w: tw - 14, h: th - 14 };
+
+    // Tranh: sát mép trên của khay, chừa một dải dưới đáy làm LÀN VỀ cho hamster.
+    void cy;
+    const innerTop = ty + 7, innerBottom = ty + th - 7;
+    const laneY = innerBottom - 14;
+    // Chừa dưới đáy tranh đủ cho hamster ĐỘI BÁNH (~40px) đi trên làn về mà không chạm tranh.
+    // Chừa TRÊN đỉnh tranh đủ cho một con hamster đứng (thân ~27px + 1 hàng điểm ảnh): mẩu ở mép
+    // trên phải nhặt từ phía trên, mà chừa ít hơn thì thân thò qua vành khay (user 2026-11-22).
+    const topGap = 34;
+    const size = Math.min(tw - 14 - 24, laneY - 52 - (innerTop + topGap));
+    const ps = size / board.w;
+    const bx = cx - size / 2, by = innerTop + topGap;
+    this.crumbView = new CrumbView(this, board, bx, by, size, 0);
+
+    // Nhà bánh mì ở GÓC PHẢI DƯỚI như video (tổ ong cạnh hàng ô chờ). Cuối làn về là cửa nhà;
+    // nhà vẽ đè lên hamster nên con nào tới cửa là "chui vào".
+    const hx = tx + tw - 44;
+    const house = this.add.image(hx, innerBottom + 10, "ham-house").setOrigin(0.5, 1).setDepth(DEPTH_TWINLINK - 1);
+    house.setScale(78 / house.width);
+
+    const fleet = new HamsterFleet<ChestView>(
+      this, board,
+      { bx, by, ps, laneY, laneX0: bx - 8, door: { x: hx, y: laneY }, tray: this.trayRect },
+      (color) => hamsterSheet(this, color),
+      (color) => COLORS[color] ?? 0xffffff,
+      { depth: DEPTH_RUNNER + 3, height: 34, house },
+    );
+    fleet.onPick = (k, v) => this.onCrumbPicked(k, v);
+    // Âm thanh hamster (user 2026-11-22): tiếng GẶM mỗi nhát + tiếng THẢ BÁNH vào nhà — giãn cách
+    // để cả đàn cùng gặm không thành một tràng ồn.
+    let lastBite = 0, lastHome = 0;
+    fleet.onBite = () => { const t = this.time.now; if (t - lastBite > 75) { lastBite = t; Audio.gnaw(); } };
+    fleet.onHome = () => { const t = this.time.now; if (t - lastHome > 90) { lastHome = t; Audio.homeIn(); } };
+    this.fleet = fleet;
+  }
+
+  // ---- TỐC ĐỘ x1 / x2 (user 2026-11-22: thêm nút x2; 2026-11-24: MẶC ĐỊNH x2). Nhân vào
+  // thời gian của đoàn hamster + nhịp gửi; lưu lựa chọn ở pf_speed.
+  private speedMul = 2;
+  private static readonly SPEED_W = 66;
+  private buildSpeedButton(x: number, y: number) {
+    // MẶC ĐỊNH x2 (user 2026-11-24: "default là x2 tốc độ luôn, bỏ phần tutorial điều chỉnh tốc độ") — chỉ
+    // về x1 khi người chơi tự bấm (pf_speed = "1"). Tutorial chỉ nút x2 ở L1 đã gỡ.
+    try { this.speedMul = platform.storage.getItem("pf_speed") === "1" ? 1 : 2; } catch { this.speedMul = 2; }
+    // NÚT TUA NHANH (user 2026-11-22: "ô x2 design lại, nhìn như vậy không giống tăng tốc lắm"):
+    // viên thuôn có biểu tượng ▶▶ (hai tam giác) + chữ x1/x2. Bật x2: cam sáng, mũi tên trắng; x1:
+    // kem, chỉ MỘT mũi tên — nhìn là biết đang chạy nhanh hay thường.
+    // (2026-11-24) Nằm ở THANH TRÊN, chỗ ô xu cũ; viền socola + thân mật ong (x2) / kem (x1) cho
+    // cùng bộ với ô LEVEL và các nút menu (hamsterUI).
+    const w = GameScene.SPEED_W, h = 36;
+    const g = this.add.graphics().setDepth(41);
+    const tx = this.add.text(x + 11, y, "", { fontFamily: '"Lilita One", Arial, sans-serif', fontSize: "18px", color: "#ffffff", stroke: "#7a3e0c", strokeThickness: 4 }).setOrigin(0.5).setDepth(42);
+    const draw = () => {
+      const on = this.speedMul === 2;
+      g.clear();
+      g.fillStyle(PAL.outline, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h + 3, h / 2);
+      g.fillStyle(on ? 0xc06f14 : 0xd9b67e, 1).fillRoundedRect(x - w / 2 + 3, y - h / 2 + 3, w - 6, h - 3, h / 2 - 3);
+      g.fillStyle(on ? 0xf6a93b : 0xfff0d2, 1).fillRoundedRect(x - w / 2 + 3, y - h / 2 + 3, w - 6, h - 7, h / 2 - 3);
+      g.fillStyle(on ? 0xffe2a6 : 0xffffff, 0.6).fillRoundedRect(x - w / 2 + 10, y - h / 2 + 5, w - 20, 6, 3);
+      const ic = on ? 0xffffff : 0xa8683a, ax = x - 11;
+      g.fillStyle(ic, 1);
+      if (on) { // ▶▶
+        g.fillTriangle(ax - 10, y - 8, ax - 10, y + 8, ax - 1, y);
+        g.fillTriangle(ax - 2, y - 8, ax - 2, y + 8, ax + 7, y);
+      } else { // ▶
+        g.fillTriangle(ax - 6, y - 8, ax - 6, y + 8, ax + 4, y);
+      }
+      tx.setText(on ? "x2" : "x1").setColor(on ? "#ffffff" : "#a8683a").setStroke(on ? "#b5560f" : "#f3e7d3", on ? 4 : 0);
+    };
+    draw();
+    const hit = this.add.rectangle(x, y, w + 8, h + 8, 0xffffff, 0.001).setDepth(43).setInteractive({ useHandCursor: true });
+    hit.on("pointerdown", () => {
+      this.speedMul = this.speedMul === 2 ? 1 : 2;
+      try { platform.storage.setItem("pf_speed", String(this.speedMul)); } catch { /* storage unavailable */ }
+      draw();
+      this.tweens.add({ targets: tx, scale: { from: 1.3, to: 1 }, duration: 160, ease: "Back.out" });
+    });
   }
 
   // A "signal" at the car spawn point so it's clear where cars enter the track:
@@ -2839,8 +3117,12 @@ export class GameScene extends Phaser.Scene {
     // Render the tile bigger than the logical slot so its dirt centre comfortably
     // holds a parked car. Space the bays so their grass borders slightly overlap
     // into one continuous strip, centered.
-    const art = Math.round(this.slotSize * 1.5);
-    const pitch = art - 8;
+    // HAMSTER: ô chờ ĐƠN GIẢN — ô vuông trắng bo góc (user 2026-11-22: "để đơn giản giống lúc
+    // nãy chứ không cần design có màu xanh như game cũ").
+    const simple = !!this.crumb;
+    if (simple) this.ensureSimpleSlotTexture();
+    const art = simple ? Math.round(this.slotSize * 1.04) : Math.round(this.slotSize * 1.5);
+    const pitch = simple ? Math.round(this.slotSize * 1.13) : art - 8;
     const totalW = (this.slotCount - 1) * pitch;
     const startX = (GAME_W - totalW) / 2;
 
@@ -2852,7 +3134,7 @@ export class GameScene extends Phaser.Scene {
         this.slotTiles[i].setPosition(x, this.slotY);
       } else {
         this.slotTiles[i] = this.add
-          .image(x, this.slotY, "slot")
+          .image(x, this.slotY, simple ? "slot-simple" : "slot")
           .setDisplaySize(art, art)
           .setDepth(-10);
       }
@@ -2884,7 +3166,15 @@ export class GameScene extends Phaser.Scene {
     if (!this.slamMode) return;
     for (let i = 0; i < this.slots.length; i++) {
       const v = this.slots[i];
-      const out = !!v && (this.pending.includes(v) || this.active.some((a) => a.view === v));
+      const out = !!v && this.isOut(v);
+      // HAMSTER: khối không rời ô chờ nên không cần "xe mờ" giữ chỗ — chỉ chạy bước tutorial.
+      if (this.crumb) {
+        if (out && this.tutStep === 11) {
+          this.tutStep = 13;
+          this.tutFloatTip(this.slotXs[i] ?? 0, this.slotY, tr(this.crumbText("tutBayLocked")));
+        }
+        continue;
+      }
       let ghost = this.slotLocks[i];
       if (out && v) {
         const key = `car-${v.chest.color}`;
@@ -2963,7 +3253,7 @@ export class GameScene extends Phaser.Scene {
     // Parked bay cars (a returned car sitting in its slot, not one out on the ray).
     for (const v of this.slots) {
       if (!v) continue;
-      const outNow = this.pending.includes(v) || this.active.some((a) => a.view === v);
+      const outNow = this.isOut(v);
       if (outNow) continue;
       const group = this.groupOf(v).filter((m) => this.slots.includes(m));
       if (onRay + group.length > MAX_ON_TRACK) continue;
@@ -3066,7 +3356,7 @@ export class GameScene extends Phaser.Scene {
       const view = this.makeChestView(chest, 0, 0);
       const hit = view.container.getData("hit") as Phaser.GameObjects.Rectangle;
       hit.on("pointerdown", () => this.launchFromInventory(view));
-      this.invColumns[i % perRow].push(view);
+      this.invColumns[(chest.lane ?? i) % perRow].push(view); // lane: cột đặt tay ở trang design
       // Collect all cars sharing a pairId into ONE ordered group (2=twin, 3=triple, …).
       if (chest.pairId != null) {
         const list = byPair.get(chest.pairId) ?? [];
@@ -3114,7 +3404,8 @@ export class GameScene extends Phaser.Scene {
         if (front) hit.setInteractive({ useHandCursor: true });
         else hit.disableInteractive();
         if (front) this.revealBuried(view); // buried car flips face-up on reaching the front
-        view.container.setAlpha(r <= 1 ? 1 : 0.4); // rows 1 & 2 full; row 3+ dimmed
+        // rows 1 & 2 full; row 3+ dimmed. HAMSTER: chỉ mờ nhẹ để MÀU hàng 3 vẫn đọc được (user 2026-11-22).
+        view.container.setAlpha(r <= 1 ? 1 : this.crumb ? 0.85 : 0.4);
         if (this.invMask) view.container.setMask(this.invMask);
 
         if (animate) {
@@ -3140,9 +3431,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.boostBar) return;
     this.boostBar.removeAll(true);
     const topY = this.boostBarTop;
-    const size = Math.min(this.boostBarH - 26, 52);
+    // HAMSTER (user 2026-11-22): booster TO HƠN ~1.5× (52 → 78) trên nút tròn kem viền caramel,
+    // icon chủ đề hamster (không còn hình xe).
+    const size = Math.min(this.boostBarH - 26, 78);
     const iconY = topY + size / 2 + 2;
-    const gap = 16;
+    const gap = 14;
     const totalW = BOOSTERS.length * size + (BOOSTERS.length - 1) * gap;
     const startX = (GAME_W - totalW) / 2 + size / 2;
 
@@ -3150,16 +3443,22 @@ export class GameScene extends Phaser.Scene {
       const x = startX + i * (size + gap);
       const unlocked = this.isBoosterUnlocked(b.key);
       const count = this.boosterCounts[b.key] ?? 0;
-      const btn = this.add.image(x, iconY, b.img).setDisplaySize(size, size);
+      const base = this.add.graphics();
+      base.fillStyle(0xa8683a, unlocked ? 1 : 0.45).fillCircle(x, iconY + 4, size / 2);
+      base.fillStyle(unlocked ? 0xfff4de : 0xd9cdb8, 1).fillCircle(x, iconY, size / 2);
+      base.lineStyle(4, unlocked ? 0xe0a35c : 0xb8a88f, 1).strokeCircle(x, iconY, size / 2 - 2);
+      this.boostBar!.add(base);
+      const btn = this.add.image(x, iconY, b.img);
+      btn.setScale((size * 0.74) / Math.max(btn.width, btn.height));
       this.boostBar!.add(btn);
 
       if (!unlocked) {
         // Locked until its unlock level: greyed out + lock + "Lv N".
         btn.setTint(0x555555).setAlpha(0.5);
-        const lock = this.add.text(x, iconY, "🔒", { fontSize: "22px" }).setOrigin(0.5);
+        const lock = this.add.text(x, iconY, "🔒", { fontSize: "30px" }).setOrigin(0.5);
         const lv = this.add
-          .text(x, iconY + size / 2 + 9, `Lv ${b.unlock}`, {
-            fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "11px", color: "#8a8a8a",
+          .text(x, iconY + size / 2 + 11, `Lv ${b.unlock}`, {
+            fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "14px", color: "#7a5a3a",
           })
           .setOrigin(0.5);
         this.boostBar!.add(lock);
@@ -3571,10 +3870,12 @@ export class GameScene extends Phaser.Scene {
       col.slice(0, ROWS).forEach((v, ri) => {
         if (!v.container.scene) return;
         const cx = bx + ci * zc + zc / 2, cy = by + ri * zc + zc / 2;
-        const key = v.chest.kind === "hammer" ? "car-hammer" : v.chest.kind === "wood" ? "car-wood" : `car-${v.chest.color}`;
-        const hasTrim = this.textures.get(key).has("trim");
+        const ham = !!this.crumb && (v.chest.kind ?? "color") === "color";
+        const key = ham ? this.blockTexture(v.chest.color)
+          : v.chest.kind === "hammer" ? "car-hammer" : v.chest.kind === "wood" ? "car-wood" : `car-${v.chest.color}`;
+        const hasTrim = !ham && this.textures.get(key).has("trim");
         const img = (hasTrim ? this.add.image(cx, cy, key, "trim") : this.add.image(cx, cy, key)).setDepth(D + 2);
-        img.setScale((zc * 0.82) / (img.height || zc));
+        img.setScale(((ham ? 0.78 : 0.82) * zc) / (img.height || zc));
         const txt = this.add.text(cx, cy, String(v.chest.count), {
           fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: `${Math.round(zc * 0.3)}px`,
           color: TEXT_LIGHT, stroke: "#00000099", strokeThickness: 3,
@@ -3644,6 +3945,29 @@ export class GameScene extends Phaser.Scene {
     this.playPop(); // same "pop" feedback as a normal launch
     // Linked cars leave together (Hand booster bypasses the front-of-column rule).
     const group = this.groupOf(view);
+    // HAMSTER: khối được gắp lên Ô CHỜ trống (như một lần bấm hàng chờ) rồi gửi hamster ngay —
+    // không có ray để thả thẳng ra. Đủ ô cho cả nhóm thì mới gắp.
+    if (this.crumb) {
+      const free = this.slots.reduce((n, s) => n + (s ? 0 : 1), 0);
+      if (free < group.length) { this.smallNotice(tr("slotsLocked")); return; }
+      const start = group.length >= 2 ? this.openAdjacentSlotsForGroup(group.length) : -1;
+      group.forEach((v, k) => {
+        const p = this.findInInventory(v);
+        if (!p) return;
+        p.col.splice(p.r, 1);
+        (v.container.getData("hit") as Phaser.GameObjects.Rectangle).disableInteractive();
+        v.container.clearMask();
+        this.revealBuried(v);
+        const si = group.length >= 2 ? start + k : this.slots.findIndex((s) => s === null);
+        this.parkIntoSlot(v, si);
+        this.time.delayedCall(340, () => {
+          if (!this.won && !this.lost && this.slots[si] === v && !this.isOut(v)) this.relaunchFromSlot(si, true);
+        });
+      });
+      this.layoutInventory(true);
+      this.updateSlotWarning();
+      return;
+    }
     for (const v of group) {
       const p = this.findInInventory(v);
       if (!p) continue;
@@ -3678,6 +4002,13 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+    // HAMSTER: màu còn mẩu trên tranh (không có keys[] ô keycap).
+    const crumbLeft = new Map<number, number>();
+    if (this.crumb) {
+      const B = this.crumb;
+      B.patches.forEach((P, k) => { if (B.alive[k]) crumbLeft.set(P.color, (crumbLeft.get(P.color) ?? 0) + 1); });
+      for (const c of crumbLeft.keys()) if (!seen.has(c)) { seen.add(c); left.push(c); }
+    }
     if (left.length === 0) {
       this.toast(tr("noSlimes"));
       return;
@@ -3698,7 +4029,7 @@ export class GameScene extends Phaser.Scene {
     //
     // Permuting whole cars cannot break it: each (colour, count) pair travels together, so
     // the per-colour totals are identical before and after. Only the ORDER changes.
-    const remainCount = new Map<number, number>();
+    const remainCount = new Map<number, number>(crumbLeft);
     for (let i = 0; i < this.keys.length; i++) {
       if (!this.keys[i]) continue;
       const c = this.level.board[i];
@@ -3807,6 +4138,9 @@ export class GameScene extends Phaser.Scene {
   // count; USE spends the booster, CANCEL / tapping outside costs nothing.
   private boosterMagnet() {
     if (this.won || this.handMode || this.magnetMode) return;
+    // HAMSTER: bộ chọn vùng của Nam châm đọc ô keycap — chưa làm cho ảnh mịn. Báo và KHÔNG trừ
+    // booster (affordToast/consumeBooster ở dưới chưa chạy).
+    if (this.crumb) { this.toast(tr("hmMagnetSoon")); return; }
     if (this.keysRemaining <= 0) {
       this.toast(tr("noSlimes"));
       return;
@@ -4090,7 +4424,7 @@ export class GameScene extends Phaser.Scene {
   // 0 — the group departs/vanishes only once EVERY member is empty.
   private buildMagnetDebtPlan(color: number, pulled: number): { car: ChestView; take: number }[] {
     let debt = pulled;
-    const out = (v: ChestView) => this.pending.includes(v) || this.active.some((a) => a.view === v);
+    const out = (v: ChestView) => this.isOut(v);
     const cands: ChestView[] = [];
     for (const v of this.slots) if (v && !out(v)) cands.push(v);
     const maxRows = Math.max(0, ...this.invColumns.map((c) => c.length));
@@ -4183,19 +4517,30 @@ export class GameScene extends Phaser.Scene {
     const D = 40;
 
     // Settings button (left): a round red button with a white gear (real-game look).
-    const sBtn = this.add
-      .circle(30, y, 20, 0xe23b3b, 1)
-      .setStrokeStyle(3, 0xffffff, 0.95)
-      .setDepth(D)
-      .setInteractive({ useHandCursor: true });
-    this.add
-      .text(30, y - 1, "⚙", { fontFamily: "Arial, sans-serif", fontSize: "22px", color: "#ffffff" })
-      .setOrigin(0.5)
-      .setDepth(D + 1);
-    sBtn.on("pointerdown", () => {
-      this.tweens.add({ targets: sBtn, scale: 0.88, duration: 80, yoyo: true });
-      this.openSettings();
-    });
+    // HAMSTER (user 2026-11-24: "design cả menu lại cho đẹp với hợp với theme hơn"): nút bánh răng
+    // mật ong ChatGPT vẽ, cùng nét với booster.
+    if (this.crumb && this.textures.exists("ui-gear")) {
+      const gb = fit(this.add.image(30, y + 1, "ui-gear"), 44).setDepth(D).setInteractive({ useHandCursor: true });
+      const gs0 = gb.scale;
+      gb.on("pointerdown", () => {
+        this.tweens.add({ targets: gb, scale: gs0 * 0.88, duration: 80, yoyo: true });
+        this.openSettings();
+      });
+    } else {
+      const sBtn = this.add
+        .circle(30, y, 20, 0xe23b3b, 1)
+        .setStrokeStyle(3, 0xffffff, 0.95)
+        .setDepth(D)
+        .setInteractive({ useHandCursor: true });
+      this.add
+        .text(30, y - 1, "⚙", { fontFamily: "Arial, sans-serif", fontSize: "22px", color: "#ffffff" })
+        .setOrigin(0.5)
+        .setDepth(D + 1);
+      sBtn.on("pointerdown", () => {
+        this.tweens.add({ targets: sBtn, scale: 0.88, duration: 80, yoyo: true });
+        this.openSettings();
+      });
+    }
 
     /* ===== DEBUG STRIP — PREV · WIN · NEXT =================================
     // COMMENTED OUT 2026-08-08 for the CrazyGames submission — these are test shortcuts
@@ -4271,12 +4616,21 @@ export class GameScene extends Phaser.Scene {
     const lx0 = tier === "normal" ? GAME_W / 2 - lpw / 2 : LVL_X0;
     lvlText.setX(lx0 + lpw / 2);
     const lpill = this.add.graphics().setDepth(D + 1);
-    lpill.fillStyle(0xdb524d, 1); // đỏ coral như ảnh (user 2026-08-02)
-    lpill.fillRoundedRect(lx0, ly0, lpw, lph, lph / 2);
-    lpill.lineStyle(3, 0xffffff, 1); // viền TRẮNG ngoài
-    lpill.strokeRoundedRect(lx0, ly0, lpw, lph, lph / 2);
-    lpill.lineStyle(1.5, 0xffc9c2, 0.9); // viền HỒNG nhạt bên trong (tạo khối mềm)
-    lpill.strokeRoundedRect(lx0 + 3, ly0 + 3, lpw - 6, lph - 6, (lph - 6) / 2);
+    if (this.crumb) {
+      // HAMSTER: viên MẬT ONG viền socola, cùng kiểu nút trong menu/pop-up (hamsterUI).
+      lvlText.setFontFamily(UI_FONT).setFontStyle("").setFontSize(21).setStroke("#9a5310", 5).setY(y - 1);
+      lpill.fillStyle(PAL.outline, 1).fillRoundedRect(lx0, ly0, lpw, lph + 3, lph / 2);
+      lpill.fillStyle(0xc06f14, 1).fillRoundedRect(lx0 + 3, ly0 + 3, lpw - 6, lph - 3, (lph - 6) / 2);
+      lpill.fillStyle(0xf6a93b, 1).fillRoundedRect(lx0 + 3, ly0 + 3, lpw - 6, lph - 7, (lph - 6) / 2);
+      lpill.fillStyle(0xffe2a6, 0.6).fillRoundedRect(lx0 + 10, ly0 + 5, lpw - 20, 6, 3);
+    } else {
+      lpill.fillStyle(0xdb524d, 1); // đỏ coral như ảnh (user 2026-08-02)
+      lpill.fillRoundedRect(lx0, ly0, lpw, lph, lph / 2);
+      lpill.lineStyle(3, 0xffffff, 1); // viền TRẮNG ngoài
+      lpill.strokeRoundedRect(lx0, ly0, lpw, lph, lph / 2);
+      lpill.lineStyle(1.5, 0xffc9c2, 0.9); // viền HỒNG nhạt bên trong (tạo khối mềm)
+      lpill.strokeRoundedRect(lx0 + 3, ly0 + 3, lpw - 6, lph - 6, (lph - 6) / 2);
+    }
 
     // Tag HARD / SUPER HARD ngay cạnh ô LEVEL — đứng thường trực chứ không chỉ loé 1.5s như
     // banner lúc vào màn, để người chơi nhìn lại lúc nào cũng biết mình đang ở mức nào.
@@ -4294,7 +4648,7 @@ export class GameScene extends Phaser.Scene {
       // Bề rộng chữ chỉ biết được lúc chạy (còn phụ thuộc emoji của từng máy). Nếu tag không
       // lọt vào khoảng trống trước ô vàng (mép trái x≈342) thì tụt xuống DƯỚI ô LEVEL — thà
       // xuống dòng còn hơn đè lên số xu.
-      const GOLD_LEFT = GAME_W - 138;
+      const GOLD_LEFT = this.crumb ? GAME_W - 14 - GameScene.SPEED_W : GAME_W - 138; // hamster: mép trái nút tăng tốc
       const sideX = lx0 + lpw + 8;
       const fits = sideX + tw <= GOLD_LEFT - 8;
       const tx0 = fits ? sideX : lx0;
@@ -4319,6 +4673,14 @@ export class GameScene extends Phaser.Scene {
     // BỀ RỘNG TÍNH THEO NỘI DUNG. Nút "+" đã tắt từ 2026-08-08 nhưng ô vẫn giữ 124px để chừa
     // chỗ cho nó, nên mép phải thừa một mảng trống. Đo theo chữ, có sàn cho 4 chữ số để số xu
     // tăng lên không làm ô nhảy bề rộng giữa chừng.
+    // HAMSTER (user 2026-11-24: "ở menu in-game, bỏ phần coin ra, thay ở đó là nút speed-up nhé"):
+    // ô xu nhường chỗ cho nút tua nhanh. Xu vẫn hiện ở pop-up thua (giá Revive) và màn thắng.
+    if (this.crumb) {
+      this.goldText = undefined;
+      this.buildSpeedButton(GAME_W - 14 - GameScene.SPEED_W / 2, y);
+      void this.buyGold;
+      return;
+    }
     const pillRight = GAME_W - 14;
     const COIN_W = 26, PAD_L = 9, GAP = 5, PAD_R = 13;
     // coin — XU SAO (star.png) thống nhất với Home/màn thắng; thiếu art → đĩa vẽ tay cũ
@@ -4515,11 +4877,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private openSettings() {
+    if (this.crumb) { this.openHamsterSettings(); return; }
     const D = 200;
     const pw = 300;
     // Three rows now (Sound, Home, Privacy) instead of six — 438 minus the three still
     // hidden, at 46 apart. Restore to 438 when the commented-out rows below come back.
-    const ph = 438 - 3 * 46;
+    const ph = 438 - 2 * 46; // +1 hàng: Reset progress (user 2026-11-22: "menu có thêm nút reset progress")
     const x0 = GAME_W / 2 - pw / 2;
     const y0 = GAME_H / 2 - ph / 2;
     const dim = this.add
@@ -4658,6 +5021,21 @@ export class GameScene extends Phaser.Scene {
     // navigated away from mid-level.
     mkRow(rowYs[2], tr("privacyBtn"), () => openPrivacyPolicy());
 
+    // Reset progress — chơi lại từ Level 1 (user 2026-11-22). Bấm HAI lần để xác nhận, để một cú
+    // chạm nhầm không xoá cả chặng đường (luật cũ 2026-07-31, hàng này từng bị ẩn lúc nộp game).
+    let resetArmed = false;
+    const resetRow = mkRow(rowYs[3], tr("resetBtn"), () => {
+      if (!resetArmed) {
+        resetArmed = true;
+        resetRow.tx.setText(tr("resetConfirm"));
+        this.time.delayedCall(2600, () => {
+          if (resetRow.tx.active) { resetArmed = false; resetRow.tx.setText(tr("resetBtn")); }
+        });
+        return;
+      }
+      this.resetProgress();
+    });
+
     mkRow(y0 + ph - 30, tr("close"), () => kill());
 
     const kill = () => {
@@ -4667,6 +5045,319 @@ export class GameScene extends Phaser.Scene {
       for (const r of rows) { r.g.destroy(); r.tx.destroy(); r.hit.destroy(); }
     };
     dim.on("pointerdown", kill);
+  }
+
+
+  // =============================================================================================
+  // GIAO DIỆN THEME HAMSTER (user 2026-11-24): menu cài đặt, pop-up thua (Revive), quà đăng nhập.
+  // Vẽ bằng src/game/hamsterUI.ts (khung gỗ mật ong, biển gỗ tiêu đề, nút bóng viền socola) và
+  // ảnh ChatGPT vẽ trong public/art/hamster/ui/. Bàn XE cũ vẫn dùng bản cũ của từng hàm.
+  // =============================================================================================
+
+  /** Menu / pop-up theme đang mở → đoàn hamster đứng hình (xem updateCrumb). */
+  private menuOpen = false;
+  private static loginOfferedThisSession = false;
+
+  /** "🔄 Restart from Level 1" → "Restart from Level 1": bỏ emoji đầu nhãn cũ (nút mới đã có hình). */
+  private plainLabel(s: string): string {
+    return s.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+  }
+
+  /** MENU CÀI ĐẶT (user 2026-11-24: "design cả menu lại cho đẹp với hợp với theme hơn"). */
+  private openHamsterSettings() {
+    if (this.menuOpen) return;
+    const D = 200;
+    Audio.unlock(); // mở menu là cú chạm của người chơi — bật âm thanh an toàn
+    this.menuOpen = true;
+    const rowH = 54, gap = 14, n = 4;
+    const w = Math.min(GAME_W - 48, 360), h = 120 + n * rowH + (n - 1) * gap;
+    const dim = dimmer(this, GAME_W, GAME_H, D, 0.55);
+    const kill = () => { this.menuOpen = false; dim.destroy(); card.destroy(); };
+    const card = themedCard(this, { cx: GAME_W / 2, cy: GAME_H / 2, w, h, depth: D + 1, title: tr("settings"), onClose: kill });
+    dim.on("pointerdown", kill);
+    const bw = w - 64;
+    let y = card.top + 54 + rowH / 2;
+    themedToggle(this, card.root, {
+      x: 0, y, w: bw, h: rowH, label: this.plainLabel(tr("sfx")), iconOn: "ui-sound", iconOff: "ui-sound-off",
+      get: () => Audio.isSfxOn, set: (v) => Audio.setSfx(v),
+    });
+    y += rowH + gap;
+    themedButton(this, card.root, {
+      x: 0, y, w: bw, h: rowH, label: tr("home"), style: "honey", icon: "ui-house", onTap: () => {
+        // Bỏ một ván đang chơi = một lượt thua (mất tim, user 2026-08-02) — hỏi trước, nêu rõ giá.
+        if (this.won || this.lost) { this.scene.start("select"); return; }
+        if (dailyRunning()) { kill(); this.scene.start("select"); return; }
+        this.confirmHeartCost({
+          title: tr("quitTitle"), body: tr("quitBody"), cancelLabel: tr("quitStay"), confirmLabel: tr("quitLeave"),
+          onConfirm: () => { kill(); spendLife(); this.scene.start("select"); },
+        });
+      },
+    });
+    y += rowH + gap;
+    themedButton(this, card.root, {
+      x: 0, y, w: bw, h: rowH, label: this.plainLabel(tr("privacyBtn")), style: "cream", icon: "ui-privacy", fontSize: 20,
+      onTap: () => openPrivacyPolicy(),
+    });
+    y += rowH + gap;
+    // Chơi lại từ đầu — bấm HAI lần (lần 1 đổi nhãn thành câu hỏi), để một cú chạm nhầm không xoá
+    // cả chặng đường. Xoá TOÀN BỘ tiến trình: xem wipeProgress.
+    let armed = false;
+    const rb = themedButton(this, card.root, {
+      x: 0, y, w: bw, h: rowH, label: this.plainLabel(tr("resetBtn")), style: "red", icon: "ui-restart", fontSize: 19,
+      onTap: () => {
+        if (!armed) {
+          armed = true;
+          rb.setLabel(this.plainLabel(tr("resetConfirm")));
+          this.time.delayedCall(2600, () => { if (rb.root.active) { armed = false; rb.setLabel(this.plainLabel(tr("resetBtn"))); } });
+          return;
+        }
+        this.menuOpen = false;
+        this.resetProgress();
+      },
+    });
+  }
+
+  /** POP-UP THUA (user 2026-11-24: "design làm lại phần pop-up khi thua (Revive) cho đẹp"). */
+  private showHamsterLose(pending?: ActiveChest) {
+    platform.gameplayStop(); // ván đã dừng — lúc hợp lệ cho quảng cáo của nền tảng
+    const REVIVE_COST = 300;
+    const canAfford = this.gold >= REVIVE_COST;
+    const D = 400;
+    const dim = dimmer(this, GAME_W, GAME_H, D - 1, 0.0);
+    this.tweens.add({ targets: dim, fillAlpha: 0.72, duration: 260 });
+    // quầng sáng ấm sau thẻ
+    const glow = this.add.circle(GAME_W / 2, GAME_H / 2 - 60, Math.min(GAME_W * 0.55, 260), 0xffb347, 0.16).setDepth(D - 1);
+    this.tweens.add({ targets: glow, scale: 1.08, alpha: 0.24, duration: 1400, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    const w = Math.min(GAME_W - 36, 364), h = 486;
+    const card = themedCard(this, { cx: GAME_W / 2, cy: GAME_H / 2 + 6, w, h, depth: D, title: tr("queueFull"), titleSize: 30 });
+    const R = card.root;
+    const closeAll = () => { dim.destroy(); glow.destroy(); card.destroy(); };
+    const top = card.top;
+    // Chú hamster mệt bên hàng ô đầy — thở phập phồng nhẹ cho đỡ đứng im.
+    if (this.textures.exists("lose-hero")) {
+      const sh = this.add.ellipse(0, top + 196, 220, 20, 0xe9c99a, 0.9);
+      const hero = fit(this.add.image(0, top + 122, "lose-hero"), 214);
+      const hs = hero.scale;
+      hero.setScale(hs * 0.4);
+      this.tweens.add({ targets: hero, scale: hs, duration: 380, ease: "Back.out" });
+      this.tweens.add({ targets: hero, y: top + 117, scaleY: hs * 1.02, duration: 1100, yoyo: true, repeat: -1, ease: "Sine.inOut", delay: 400 });
+      R.add([sh, hero]);
+    }
+    // Ví xu (thanh trên cùng không còn ô xu — người chơi cần thấy số dư trước khi trả 300).
+    const wallet = this.add.container(0, top + 236);
+    const wg = this.add.graphics();
+    const wt = this.add.text(12, 0, String(this.gold), { fontFamily: UI_FONT, fontSize: "20px", color: PAL.ink }).setOrigin(0, 0.5);
+    const ww = wt.width + 52;
+    wg.fillStyle(0xf3dcb2, 1).fillRoundedRect(-ww / 2, -16, ww, 32, 16);
+    wg.lineStyle(2.5, 0xd9b67e, 1).strokeRoundedRect(-ww / 2, -16, ww, 32, 16);
+    wallet.add(wg);
+    if (this.textures.exists("ui-coin")) wallet.add(fit(this.add.image(-ww / 2 + 20, 0, "ui-coin"), 26));
+    wt.setX(-ww / 2 + 38);
+    wallet.add(wt);
+    R.add(wallet);
+    // Revive làm gì: THÊM 1 Ô CHỜ, bàn giữ nguyên (user 2026-08-08) — nói trước khi đòi xu.
+    R.add(this.add.text(0, top + 274, tr("reviveDesc"), {
+      fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "14px", color: PAL.ink, align: "center", wordWrap: { width: w - 70 },
+    }).setOrigin(0.5));
+    const bw = w - 60;
+    // REVIVE (user 2026-08-01): trả xu, THÊM MỘT ô chờ trống — không dọn cả hàng.
+    const revive = () => {
+      if (this.gold < REVIVE_COST) return;
+      this.addGold(-REVIVE_COST);
+      this.lost = false;
+      this.reviveCount += 1; // lượt này chưa kết thúc — dòng kết quả sau sẽ mang số này
+      closeAll();
+      this.slotCount += 1;
+      this.slots.push(null);
+      this.layoutSlots();
+      if (this.slotWarnActive) this.stopSlotWarning();
+      this.flashNewSlot(this.slotCount - 1);
+      if (pending) this.parkChest(pending);
+      platform.gameplayStart(); // cùng một lượt chơi tiếp tục
+    };
+    // Giá hiện CÙNG MỘT KIỂU với ví (đồng xu hamster + số), đủ hay thiếu xu đều vậy (user 2026-11-24:
+    // "giá coin và cách hiển thị đang k khớp" — bản trước thiếu xu thì đổi sang chữ "Need 300 🪙").
+    // Thiếu xu: nút xám + số trong ví đỏ lên, nhìn là thấy 200 < 300.
+    const rv = themedButton(this, R, {
+      x: 0, y: top + 332, w: bw, h: 68, label: "REVIVE",
+      style: "green", icon: "booster-add", fontSize: 30, price: REVIVE_COST, onTap: revive,
+    });
+    if (!canAfford) {
+      rv.setEnabled(false);
+      wt.setColor("#d23b2a");
+      this.tweens.add({ targets: wallet, x: 5, duration: 60, yoyo: true, repeat: 3, delay: 500 });
+    } else this.tweens.add({ targets: rv.root, scale: 1.04, duration: 700, yoyo: true, repeat: -1, ease: "Sine.inOut", delay: 600 });
+    // Chơi lại | Về Home — bỏ cuộc là mất 1 tim (user 2026-08-02), hỏi trước và nêu giá. Thử thách
+    // hằng ngày miễn tim (user 2026-08-15).
+    const gap = 14, hw = (bw - gap) / 2, by = top + 418;
+    const freeRun = dailyRunning();
+    themedButton(this, R, {
+      x: -gap / 2 - hw / 2, y: by, w: hw, h: 52, label: tr("replay"), style: "honey", fontSize: 22, onTap: () => {
+        if (freeRun) { closeAll(); this.startLevel(this.levelNum); return; }
+        this.confirmHeartCost({
+          title: tr("retryTitle"), body: tr("attemptCostBody"), cancelLabel: tr("cancel"), confirmLabel: tr("replay"),
+          onConfirm: () => {
+            const left = spendLife();
+            closeAll();
+            if (left <= 0 && !canEnterLevel()) { this.showOutOfHearts(); return; }
+            this.startLevel(this.levelNum);
+          },
+        });
+      },
+    });
+    themedButton(this, R, {
+      x: gap / 2 + hw / 2, y: by, w: hw, h: 52, label: tr("home"), style: "cream", icon: "ui-house", fontSize: 22, onTap: () => {
+        if (freeRun) { closeAll(); this.scene.start("select"); return; }
+        this.confirmHeartCost({
+          title: tr("quitTitle"), body: tr("attemptCostBody"), cancelLabel: tr("cancel"), confirmLabel: tr("quitLeave"),
+          onConfirm: () => { spendLife(); closeAll(); this.scene.start("select"); },
+        });
+      },
+    });
+  }
+
+  /** Booster tặng ở ngày `day`: xoay vòng các booster ĐÃ MỞ (chưa mở cái nào thì Add). */
+  private loginBoosterKey(day: number): string {
+    const unl = BOOSTERS.filter((b) => this.isBoosterUnlocked(b.key)).map((b) => b.key);
+    return unl.length ? unl[(day - 1) % unl.length] : "add";
+  }
+
+  /** Toạ độ nút booster `key` ở thanh dưới (cùng phép tính với drawBoosters). */
+  private boosterXY(key: string): { x: number; y: number } {
+    const size = Math.min(this.boostBarH - 26, 78), gap = 14;
+    const totalW = BOOSTERS.length * size + (BOOSTERS.length - 1) * gap;
+    const i = Math.max(0, BOOSTERS.findIndex((b) => b.key === key));
+    return { x: (GAME_W - totalW) / 2 + size / 2 + i * (size + gap), y: this.boostBarTop + size / 2 + 2 };
+  }
+
+  /** QUÀ ĐĂNG NHẬP (user 2026-11-24): mở khi hôm nay còn quà và người chơi đã có booster đầu tiên. */
+  private maybeShowDailyLogin() {
+    if (!this.crumb || this.won || this.lost || this.tutPaused || this.menuOpen || dailyRunning()) return;
+    if (GameScene.loginOfferedThisSession) return;
+    let progress = 1;
+    try { progress = parseInt(platform.storage.getItem("pf_progress") ?? "1", 10) || 1; } catch { /* storage unavailable */ }
+    if (Math.max(progress, this.levelNum) < LOGIN_FROM_LEVEL) return;
+    const st = loginState();
+    if (!st.claimable) return;
+    GameScene.loginOfferedThisSession = true;
+    this.showDailyLogin(st.day);
+  }
+
+  private showDailyLogin(today: number) {
+    const D = 450;
+    this.menuOpen = true;
+    const dim = dimmer(this, GAME_W, GAME_H, D - 1, 0.62);
+    const ch = 118; // chiều cao một ô ngày
+    const w = Math.min(GAME_W - 28, 404), h = 80 + 2 * ch + 14 + 60 + 32 + 24 + 30; // ôm vừa nội dung
+    let claimed = false;
+    const close = () => { this.menuOpen = false; dim.destroy(); card.destroy(); };
+    const card = themedCard(this, { cx: GAME_W / 2, cy: GAME_H / 2, w, h, depth: D, title: tr("loginTitle"), titleSize: 28, onClose: () => { if (!claimed) close(); } });
+    const R = card.root, top = card.top;
+    R.add(this.add.text(0, top + 50, tr("loginSub"), {
+      fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "14px", color: PAL.ink, align: "center", wordWrap: { width: w - 70 },
+    }).setOrigin(0.5));
+    // 7 ô: hàng trên 4 ô, hàng dưới Ngày 5, 6 và Ngày 7 rộng gấp đôi (rương lớn).
+    const inner = w - 56, cg = 10, cw = Math.floor((inner - 3 * cg) / 4);
+    const rowY = [top + 80 + ch / 2, top + 80 + ch + 14 + ch / 2];
+    const x0 = -inner / 2 + cw / 2;
+    const cells: { day: number; x: number; y: number; w: number }[] = [];
+    for (let d = 1; d <= 7; d++) {
+      if (d <= 4) cells.push({ day: d, x: x0 + (d - 1) * (cw + cg), y: rowY[0], w: cw });
+      else if (d <= 6) cells.push({ day: d, x: x0 + (d - 5) * (cw + cg), y: rowY[1], w: cw });
+      else cells.push({ day: d, x: x0 + 2 * (cw + cg) + (cw + cg) / 2, y: rowY[1], w: cw * 2 + cg });
+    }
+    let todayCell: Phaser.GameObjects.Container | null = null;
+    for (const c of cells) {
+      const prize = LOGIN_DAYS[c.day - 1];
+      const isToday = c.day === today, done = c.day < today;
+      const box = this.add.container(c.x, c.y);
+      const g = this.add.graphics();
+      g.fillStyle(PAL.outline, 1).fillRoundedRect(-c.w / 2, -ch / 2, c.w, ch + 4, 14);
+      g.fillStyle(isToday ? 0xffd25a : 0xfff7e6, 1).fillRoundedRect(-c.w / 2 + 3, -ch / 2 + 3, c.w - 6, ch - 2, 12);
+      if (isToday) g.fillStyle(0xfff3c4, 1).fillRoundedRect(-c.w / 2 + 7, -ch / 2 + 24, c.w - 14, ch - 30, 9);
+      // tab "Ngày N"
+      g.fillStyle(isToday ? 0xec6a4c : 0xd08a3c, 1).fillRoundedRect(-c.w / 2 + 3, -ch / 2 + 3, c.w - 6, 20, { tl: 12, tr: 12, bl: 0, br: 0 });
+      box.add(g);
+      box.add(this.add.text(0, -ch / 2 + 13, trf("loginDay", { n: c.day }), { fontFamily: UI_FONT, fontSize: "14px", color: "#ffffff", stroke: "#5a3418", strokeThickness: 3 }).setOrigin(0.5));
+      const big = c.day === 7;
+      const giftKey = big ? "ui-gift-b" : "ui-gift-s";
+      if (this.textures.exists(giftKey)) box.add(fit(this.add.image(big ? -c.w / 4 + 6 : 0, big ? 4 : -14, giftKey), big ? 70 : 40));
+      // xu + booster
+      const lineY1 = big ? -10 : 18, lineY2 = big ? 22 : 38, lx = big ? c.w / 4 - 8 : 0;
+      const coinRow = this.add.container(lx, lineY1);
+      const ct = this.add.text(0, 0, String(prize.coins), { fontFamily: UI_FONT, fontSize: big ? "20px" : "16px", color: PAL.ink }).setOrigin(0, 0.5);
+      const cs = big ? 22 : 17;
+      const rowW = cs + 4 + ct.width;
+      if (this.textures.exists("ui-coin")) coinRow.add(fit(this.add.image(-rowW / 2 + cs / 2, 0, "ui-coin"), cs));
+      ct.setX(-rowW / 2 + cs + 4);
+      coinRow.add(ct);
+      box.add(coinRow);
+      const bk = this.loginBoosterKey(c.day);
+      const bRow = this.add.container(lx, lineY2);
+      const bt = this.add.text(0, 0, `x${prize.boosters}`, { fontFamily: UI_FONT, fontSize: big ? "20px" : "16px", color: PAL.ink }).setOrigin(0, 0.5);
+      const bs = big ? 26 : 20;
+      const bW = bs + 3 + bt.width;
+      if (this.textures.exists(`booster-${bk}`)) bRow.add(fit(this.add.image(-bW / 2 + bs / 2, 0, `booster-${bk}`), bs));
+      bt.setX(-bW / 2 + bs + 3);
+      bRow.add(bt);
+      box.add(bRow);
+      if (done) {
+        box.setAlpha(0.6);
+        const tick = this.add.container(c.w / 2 - 14, ch / 2 - 12);
+        tick.add(this.add.circle(0, 0, 13, 0x4cbf4f).setStrokeStyle(2.5, PAL.outline));
+        tick.add(this.add.text(0, -1, "✓", { fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "16px", color: "#ffffff" }).setOrigin(0.5));
+        R.add(box);
+        R.add(tick.setPosition(c.x + c.w / 2 - 10, c.y - ch / 2 + 10)); // góc trên phải — không che số
+        continue;
+      }
+      R.add(box);
+      if (isToday) {
+        todayCell = box;
+        this.tweens.add({ targets: box, scale: 1.06, duration: 620, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+      }
+    }
+    const btnY = rowY[1] + ch / 2 + 60;
+    const cb = themedButton(this, R, {
+      x: 0, y: btnY, w: w - 90, h: 64, label: tr("loginClaim"), style: "green", fontSize: 30, onTap: () => {
+        if (claimed) return;
+        claimed = true;
+        cb.setEnabled(false);
+        const prize = claimLogin();
+        const bk = this.loginBoosterKey(prize.day);
+        this.addGold(prize.coins);
+        this.boosterCounts[bk] = (this.boosterCounts[bk] ?? 0) + prize.boosters;
+        this.saveBoosterCounts();
+        Audio.finish();
+        // ✓ đóng dấu lên ô hôm nay + xu bung ra + booster bay xuống đúng nút của nó ở thanh dưới.
+        const tc = cells[prize.day - 1];
+        const wx = GAME_W / 2 + tc.x, wy = GAME_H / 2 + tc.y;
+        if (todayCell) { this.tweens.killTweensOf(todayCell); todayCell.setScale(1); }
+        const stamp = this.add.container(wx, wy).setDepth(D + 5);
+        stamp.add(this.add.circle(0, 0, 26, 0x4cbf4f).setStrokeStyle(4, PAL.outline));
+        stamp.add(this.add.text(0, -2, "✓", { fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "30px", color: "#ffffff" }).setOrigin(0.5));
+        stamp.setScale(0.3);
+        this.tweens.add({ targets: stamp, scale: 1, duration: 260, ease: "Back.out" });
+        for (let i = 0; i < 10; i++) {
+          if (!this.textures.exists("ui-coin")) break;
+          const cn = fit(this.add.image(wx, wy, "ui-coin"), 26).setDepth(D + 6);
+          const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, dist = 70 + Math.random() * 60;
+          this.tweens.add({ targets: cn, x: wx + Math.cos(a) * dist, y: wy + Math.sin(a) * dist, alpha: 0, angle: (Math.random() - 0.5) * 120, duration: 650 + Math.random() * 200, ease: "Quad.out", delay: i * 25, onComplete: () => cn.destroy() });
+        }
+        const dest = this.boosterXY(bk);
+        this.time.delayedCall(700, () => {
+          stamp.destroy();
+          close();
+          this.drawBoosters();
+          for (let i = 0; i < prize.boosters; i++) {
+            if (!this.textures.exists(`booster-${bk}`)) break;
+            const fly = fit(this.add.image(GAME_W / 2, GAME_H / 2, `booster-${bk}`), 54).setDepth(D + 6);
+            const fs = fly.scale;
+            this.tweens.add({ targets: fly, x: dest.x, y: dest.y, scale: fs * 0.7, duration: 520, ease: "Cubic.in", delay: i * 120, onComplete: () => fly.destroy() });
+          }
+          this.smallNotice(tr(prize.day === 1 ? "loginTomorrow2x" : "loginTomorrow"));
+        });
+      },
+    });
   }
 
   // ---- Nhật ký chơi ---------------------------------------------------
@@ -4773,23 +5464,10 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  // Wipe level progress so the player restarts at Level 1. Keeps gold/boosters bought,
-  // but re-arms the one-time tutorials & intros so the fresh run explains itself again.
+  // Wipe ALL progress (levels, gold, boosters, events, hearts) so the player restarts at Level 1
+  // like a new player — see wipeProgress().
   private resetProgress() {
-    try {
-      platform.storage.setItem("pf_progress", "1");
-      platform.storage.setItem("pf_current", "1");
-      [
-        "pf_twin_intro", "pf_rock_intro", // one-time intros explain themselves again
-        // Starting over means a FRESH WALLET AND EMPTY BOOSTERS (user 2026-08-02). Carrying
-        // a full run's gold and boosters back to level 1 would trivialise the early levels,
-        // and boosters would sit unlocked long before the levels that are meant to grant them.
-        "pf_gold", "pf_boost_gifted", "pf_boost_counts",
-        "pf_rewarded", // per-level first-clear payouts, so the gold can be earned again
-      ].forEach((k) => platform.storage.removeItem(k));
-      // Hearts (pf_lives) are deliberately NOT reset: refilling them would turn "start over"
-      // into a way to skip the wait.
-    } catch { /* storage unavailable — nothing to reset */ }
+    wipeProgress();
     this.scene.start("game", { level: 1 });
   }
 
@@ -5060,12 +5738,14 @@ export class GameScene extends Phaser.Scene {
     const w = this.chestSize;
     const container = this.add.container(x, y).setDepth(DEPTH_CAR); // above the twin rope, below runners
 
+    // HAMSTER level: khối = Ô VUÔNG màu có số (blockTexture), hamster chạy ra từ nó.
+    const ham = !!this.crumb && (chest.kind ?? "color") === "color";
     // Special cars use their own sprite; colour cars use the pre-coloured one.
-    const key =
-      chest.kind === "hammer" ? "car-hammer" : chest.kind === "wood" ? "car-wood" : `car-${chest.color}`;
-    const hasTrim = this.textures.get(key).has("trim");
+    const key = ham ? this.blockTexture(chest.color)
+      : chest.kind === "hammer" ? "car-hammer" : chest.kind === "wood" ? "car-wood" : `car-${chest.color}`;
+    const hasTrim = !ham && this.textures.get(key).has("trim");
     const img = hasTrim ? this.add.image(0, 0, key, "trim") : this.add.image(0, 0, key);
-    img.setScale((w * 1.15) / (img.height || w)); // car height ≈ collector size
+    img.setScale(((ham ? 1.3 : 1.15) * w) / (img.height || w)); // car height ≈ collector size · khối hamster TO (user 2026-11-22: "các ô hơi bé quá")
     const carW = img.displayWidth;
     const carH = img.displayHeight;
 
@@ -5073,13 +5753,13 @@ export class GameScene extends Phaser.Scene {
     // rotates — an offset looked fine facing up but drifted off the body once the
     // car turned to drive horizontally along the line.
     const countText = this.add
-      .text(0, 0, String(chest.count), {
-        fontFamily: "Arial, sans-serif",
-        fontStyle: "bold",
-        fontSize: `${Math.round(w * 0.42)}px`,
+      .text(0, ham ? -w * 0.05 : 0, String(chest.count), {
+        fontFamily: ham ? '"Lilita One", Arial, sans-serif' : "Arial, sans-serif",
+        fontStyle: ham ? "normal" : "bold",
+        fontSize: `${Math.round(w * (ham ? 0.54 : 0.42))}px`,
         color: TEXT_LIGHT,
-        stroke: "#00000099",
-        strokeThickness: 5,
+        stroke: ham ? "#" + (chest.color === 8 ? 0x9aa3b0 : shade(COLORS[chest.color] ?? 0, 0.45)).toString(16).padStart(6, "0") : "#00000099",
+        strokeThickness: ham ? 7 : 5,
       })
       .setOrigin(0.5);
 
@@ -5171,7 +5851,7 @@ export class GameScene extends Phaser.Scene {
     for (const v of group) {
       const p = this.findInInventory(v);
       if (!p || !p.col.slice(0, p.r).every((c) => group.includes(c))) {
-        this.smallNotice(group.length > 2 ? "Wait for all linked cars to reach the front!" : "Wait for both cars to reach the front!");
+        this.smallNotice(tr(group.length > 2 ? "twinWaitAll" : "twinWaitBoth"));
         return;
       }
     }
@@ -5206,7 +5886,7 @@ export class GameScene extends Phaser.Scene {
         // HOP 2: once it's up in the slot, spring it onto the ray (slot stays reserved/locked).
         this.time.delayedCall(340, () => {
           if (this.won || this.lost) return;
-          const parked = this.slots[si] === v && !this.pending.includes(v) && !this.active.some((a) => a.view === v);
+          const parked = this.slots[si] === v && !this.isOut(v);
           if (parked) this.relaunchFromSlot(si, true); // auto hop-2 of the queue launch — not a player bay tap (telemetry)
         });
       });
@@ -5215,7 +5895,7 @@ export class GameScene extends Phaser.Scene {
       this.updateSlotWarning();
       // Tutorial slam: bước 1 xong (đã phóng) → chờ ghost khoá ô xuất hiện (bước 11, bắt ở
       // updateSlotLocks). Twin intro (tutStep 8) cũng hoàn thành ở đây vì nhánh slam return sớm.
-      if (this.tutStep === 1) { this.clearTutHint(); this.tutStep = 11; }
+      if (this.tutStep === 1) { this.clearTutHint(); this.tutStep = this.crumb ? 0 : 11; } // hamster: bấm khối là xong (không có bước khoá ô / xe quay về)
       else if (this.tutStep === 8) { this.clearTutHint(); this.tutStep = 0; }
       return;
     }
@@ -5285,7 +5965,8 @@ export class GameScene extends Phaser.Scene {
       this.trackFullNotice();
       return;
     }
-    this.playPop(); // cheerful "pop" as the car springs out of its bay
+    // HAMSTER: không "pop" lúc khối bắt đầu gửi hamster (user 2026-11-22) — tiếng gặm/thả bánh thay.
+    if (!this.crumb) this.playPop(); // cheerful "pop" as the car springs out of its bay
     if (!auto) this.idleSince = this.time.now; // real bay tap → restart the idle-nudge timer
     for (const m of group) { (m as unknown as { _capOut?: number })._capOut = m.chest.count; m.seqOut = this.boardSeq; } // trip start: seats + board seq (futility proof)
     if (!auto) { this.postLog({ ev: "bayTap", colors: group.map((m) => m.chest.color), counts: group.map((m) => m.chest.count), slot: slotIndex }); this.onGuideAction("bay" + slotIndex); } // slam: tapping a bay is the player's 2nd decision type
@@ -5299,7 +5980,9 @@ export class GameScene extends Phaser.Scene {
       (v.container.getData("hit") as Phaser.GameObjects.Rectangle).disableInteractive();
       // No in-place hop / hold: it goes straight to the ray. trySpawn glides it out
       // next frame — the glide itself IS the motion, so it feels immediate & smooth.
-      this.pending.push(v);
+      // HAMSTER: khối ngồi yên ở ô chờ (ô vẫn khoá) và bắt đầu gửi hamster.
+      if (this.crumb) this.startFetch(v);
+      else this.pending.push(v);
     }
     if (this.tutStep === 3 || this.tutStep === 14) {
       this.clearTutHint(); // tutorial complete (3 = chế độ cũ, 14 = slam "xe quay về")
@@ -5495,6 +6178,7 @@ export class GameScene extends Phaser.Scene {
 
   update(time: number, delta: number) {
     const dt = delta / 1000;
+    if (this.crumb) { this.updateCrumb(time, delta); return; } // HAMSTER: không có ray / xe chạy
     this.animateBelt(dt); // the Line belt runs continuously
     this.drawTwinLinks(); // holding-hands link between twin cars
     if (this.won || this.lost) return;
@@ -5561,6 +6245,130 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateRunners(dt);
+  }
+
+  // ---- HAMSTER loop ---------------------------------------------------------------------------
+  // Cùng các bước gác như vòng xe (thắng/thua, tutorial đang dừng), chỉ khác phần "chạy": mỗi
+  // khối trong ô chờ TỰ gửi một hamster mỗi FETCH_SEND_MS khi còn mẩu cùng màu với tới được;
+  // không có thì đứng chờ trong ô (ô vẫn bị chiếm) — người chơi không phải bấm lại.
+  // 230 → 340 (user 2026-11-22: "tốc độ ra của hamster ở các ô hơi nhanh quá, giảm 1 chút").
+  private static readonly FETCH_SEND_MS = 340;
+  private static readonly END_RUSH = 2.5;
+  private endRush = 1;
+  private updateCrumb(time: number, delta: number) {
+    this.drawTwinLinks();
+    // Thắng rồi vẫn cho đoàn đi nốt về nhà; thua thì không còn con nào ngoài đường.
+    // TĂNG TỐC CUỐI VÁN (user 2026-11-24: "khi không còn ô nào ở hàng xếp, thì cho tốc độ chạy để
+    // complete level nhanh hơn hẳn (làm như game cũ)"): hết khối trong hàng xếp → cả đoàn (ra ô,
+    // chạy, gặm, về nhà) nhanh dần lên END_RUSH lần trong ~0.5s. Gộp với nút x2 nhưng trần 4×.
+    const rushTo = !this.lost && this.queueEmpty() ? GameScene.END_RUSH : 1;
+    this.endRush += (rushTo - this.endRush) * Math.min(1, delta / 250);
+    const d = Math.min(delta, 50) * Math.min(this.speedMul * this.endRush, 4); // nút x2 / x1 · cuối ván
+    if (this.won || this.lost) { this.fleet?.update(d); this.crumbView?.flush(); return; }
+    if (this.tutPaused || this.menuOpen) return; // modal / tutorial / menu đang mở: đứng hình cả đoàn
+    this.computeReachableColors();
+    this.fleet?.update(d);
+    for (const v of [...this.fetching]) {
+      const st = this.fetchState.get(v);
+      if (!st || v.left || !v.container.scene) { this.fetching.delete(v); continue; }
+      if (v.chest.count - v.inFlight <= 0) continue; // mọi chỗ đã có hamster nhận, chờ nhặt
+      st.timer -= d;
+      if (st.timer > 0) continue;
+      // Hamster nhảy ra TỪ KHỐI ở ô chờ (mép trên của khối).
+      const from = { x: v.container.x, y: v.container.y - this.slotSize * 0.3 };
+      // Vòng ngoài tranh chỉ khi cả bàn đứng im (xem trySend) — không thì đứng chờ trong ô.
+      const r = this.fleet!.trySend(v.chest.color, v, from, this.fleet!.outbound === 0);
+      if (r === "sent") {
+        v.inFlight++;
+        // Số trên khối = số hamster CÒN PHẢI CHO RA, giảm ngay lúc một con rời ô (user 2026-11-22:
+        // "không thấy hamster chạy ra khỏi ô chờ mà số của ô chờ vẫn bị giảm" — trước đây số giảm
+        // lúc gặm xong, trễ 2–7 giây sau khi con đó rời ô).
+        v.countText.setText(String(Math.max(0, v.chest.count - v.inFlight)));
+        st.timer = GameScene.FETCH_SEND_MS;
+        st.noTargetSince = 0;
+        this.crumbInFlight++;
+        // NHƯ ANT (user 2026-11-22): con CUỐI của khối vừa xuất phát → khối rời ô luôn, không chờ
+        // cả đoàn gặm xong. Mẩu của các con đang đi đã được giữ chỗ nên luật kẹt/thua không đổi.
+        if (v.chest.count - v.inFlight <= 0) this.crumbDispatched(v);
+        // (Không còn nhún khối mỗi lần một con lên đường — user 2026-11-22: "bỏ animation của ô chờ
+        // khi có hamster chạy ra".)
+      } else {
+        // TỰ ĐỘNG (user 2026-11-22: "ở game này là tự động, người chơi không cần phải bấm"):
+        // hết mẩu với tới được thì khối đứng chờ trong ô, có mẩu là tự gửi tiếp — không "quay về"
+        // chờ bấm lại như xe cũ.
+        st.timer = 120;
+      }
+    }
+    this.checkTrayStuck();
+    this.updateSlotLocks();
+    this.updateIdleNudge(time);
+    this.crumbView?.flush();
+    // ĐO (chỉ bản dev): số khung có hamster đứng ngoài mặt khay — bot đọc window.__rim.
+    if (import.meta.env.DEV && this.fleet && this.trayRect) {
+      const t = this.trayRect, w = window as unknown as { __rim?: { frames: number; outFrames: number; maxOut: number } };
+      const n = this.fleet.countOutside(t.x, t.y, t.x + t.w, Infinity); // đáy không xét: hamster nhảy ra từ các khối dưới khay
+      w.__rim = w.__rim ?? { frames: 0, outFrames: 0, maxOut: 0 };
+      w.__rim.frames++;
+      if (n > 0) { w.__rim.outFrames++; w.__rim.maxOut = Math.max(w.__rim.maxOut, n); }
+    }
+  }
+
+  /** Số hamster đang đi tới mẩu (đã xuất phát, chưa gặm xong) của MỌI khối, kể cả khối đã rời ô. */
+  private crumbInFlight = 0;
+
+  /** Khối đã cho ra hết hamster → rời ô (khối đôi/ba: khi cả nhóm đã cho ra hết). */
+  private crumbDispatched(v: ChestView) {
+    const mates = this.liveGroup(v);
+    if (mates.some((m) => m.chest.count - m.inFlight > 0)) return;
+    Audio.finish();
+    for (const m of mates) { this.fetching.delete(m); this.leaveCar(m); }
+  }
+
+  /** Bấm khối ở ô chờ (hoặc tự bật sau khi lên ô chờ) → bắt đầu gửi hamster. */
+  private startFetch(v: ChestView) {
+    this.fetching.add(v);
+    this.fetchState.set(v, { timer: 0, noTargetSince: 0 });
+  }
+
+  /** Hamster vừa nhấc mẩu k cho khối v. Đếm như một ô bị ăn ở bản xe. */
+  private onCrumbPicked(k: number, v: ChestView) {
+    // ĐO (chỉ bản dev, user 2026-11-22: "có case nào không có màu A mà con hamster màu A lại gặm
+    // màu rồi mang về không?"): miếng phải ĐÚNG màu khối và màu con hamster; chân phải sát miếng.
+    if (import.meta.env.DEV && this.crumb && this.fleet) {
+      const w = window as unknown as { __pick?: { n: number; wrongColor: number; wrongHam: number; far: number; maxDist: number } };
+      const st = (w.__pick = w.__pick ?? { n: 0, wrongColor: 0, wrongHam: 0, far: 0, maxDist: 0 });
+      st.n++;
+      if (this.crumb.patches[k].color !== v.chest.color) st.wrongColor++;
+      if (this.fleet.lastPickColor !== v.chest.color) st.wrongHam++;
+      const dd = this.fleet.lastPickDist;
+      st.maxDist = Math.max(st.maxDist, Math.round(dd));
+      if (dd > 60) st.far++;
+    }
+    this.crumbView?.erase(k);
+    this.keysRemaining -= 1;
+    this.boardSeq++;
+    v.inFlight = Math.max(0, v.inFlight - 1);
+    this.crumbInFlight = Math.max(0, this.crumbInFlight - 1);
+    v.chest.count = Math.max(0, v.chest.count - 1);
+    if (v.left) { if (this.keysRemaining <= 0) this.win(); return; } // khối đã rời ô lúc con cuối xuất phát
+    v.countText.setText(String(Math.max(0, v.chest.count - v.inFlight))); // = số còn phải cho ra (xem vòng gửi)
+    // (Không còn tiếng "pop" ở đây — tiếng gặm đã phát theo từng nhát, xem buildCrumbBoard.)
+    if (v.chest.count <= 0) {
+      Audio.finish();
+      this.fetching.delete(v);
+      this.finishCar(v); // khối đôi/ba: chỉ rời khi CẢ nhóm đầy (finishCar tự lo)
+    }
+    if (this.keysRemaining <= 0) this.win();
+  }
+
+  /** Khối/xe đang "ra đường": xe trên ray hoặc khối đang gửi hamster. */
+  private isOut(v: ChestView): boolean {
+    return this.fetching.has(v) || this.pending.includes(v) || this.active.some((a) => a.view === v);
+  }
+
+  /** Chữ tutorial: level hamster dùng bản "hamster" của câu (khoá …Ham trong i18n). */
+  private crumbText(key: string): string {
+    return this.crumb ? key + "Ham" : key;
   }
 
   // How far this car may advance this frame: a single uniform speed for EVERY car
@@ -5726,6 +6534,17 @@ export class GameScene extends Phaser.Scene {
   private lastStuckProbe = 0; // throttle for the stuck-state telemetry probe
   private computeReachableColors(sample?: Map<number, number>) {
     this.reachableColors.clear();
+    if (this.crumb) {
+      // HAMSTER: màu có ít nhất một mẩu sát mép tranh / sát chỗ trống thông ra ngoài, chưa ai nhận.
+      const B = this.crumb;
+      for (let k = 0; k < B.patches.length; k++) {
+        const c = B.patches[k].color;
+        if (this.reachableColors.has(c) || !B.canTake(k)) continue;
+        this.reachableColors.add(c);
+        if (sample && !sample.has(c)) sample.set(c, B.patches[k].pix[0]);
+      }
+      return;
+    }
     const cols = this.level.cols, rows = this.level.rows;
     const board = this.level.board;
     const addHit = (hit: { idx: number; steps: number } | null) => {
@@ -6413,6 +7232,9 @@ export class GameScene extends Phaser.Scene {
   private checkTrayStuck() {
     if (this.won || this.lost || this.tutPaused) return;
     if (this.active.length > 0 || this.pending.length > 0) return; // cars still in motion
+    // HAMSTER: còn hamster đang đi tới mẩu (nhặt xong có thể mở thêm mẩu mới) → chưa xét thua.
+    for (const v of this.fetching) if (v.inFlight > 0) return;
+    if (this.crumb && this.crumbInFlight > 0) return; // cả hamster của khối ĐÃ rời ô
     if (this.slamMode) {
       // DEADLOCK: nothing is out on the ray, and no bay car can collect any slime. A queue move
       // must ACTUALLY be launchable — "free bay + queue not empty" isn't enough: with 1 free bay
@@ -7604,7 +8426,7 @@ export class GameScene extends Phaser.Scene {
       const idx = first + k;
       this.slots[idx] = view;
       view.traySlot = idx;
-      const out = this.pending.includes(view) || this.active.some((a) => a.view === view);
+      const out = this.isOut(view);
       if (out) return; // reservation only — leave the on-ray car & its (disabled) tap alone
       if (view.container.scene && Math.abs(view.container.x - this.slotXs[idx]) > 0.5) {
         this.tweens.add({ targets: view.container, x: this.slotXs[idx], y: this.slotY, duration: 240, ease: "Cubic.out" });
@@ -7629,7 +8451,7 @@ export class GameScene extends Phaser.Scene {
       targets: view.container,
       x: this.slotXs[slotIndex],
       y: this.slotY,
-      scale: (this.slotSize - 6) / this.chestSize,
+      scale: this.bayScale(),
       duration: Phaser.Math.Clamp(dist * 2.4, 480, 950), // slow, even pull-in
       ease: "Cubic.out",
     });
@@ -7716,6 +8538,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showLoseModal(pending?: ActiveChest) {
+    if (this.crumb) { this.showHamsterLose(pending); return; }
     platform.gameplayStop(); // play is over — a legal ad moment for the host
     const REVIVE_COST = 300;
     const canAfford = this.gold >= REVIVE_COST;
@@ -7740,7 +8563,29 @@ export class GameScene extends Phaser.Scene {
     const imgSize = Math.min(GAME_W - 56, 300);
     const heroCY = cy - 92;
     let heroBottom = heroCY;
-    if (this.textures.exists("out-of-space")) {
+    if (this.textures.exists("lose-hero")) {
+      // HAMSTER (2026-11-22: "vẽ pop-up thua… cùng theme hamster"): THẺ KEM viền caramel ôm cả popup
+      // (tiêu đề trên RUY BĂNG đỏ cam, chú hamster mệt bên hàng ô đầy, mô tả, các nút).
+      const cardW = Math.min(GAME_W - 36, 350), cardTop = heroCY - 140, cardBot = heroCY + 290;
+      const card = this.add.graphics().setDepth(400);
+      card.fillStyle(0x8a4f1f, 1).fillRoundedRect(cx - cardW / 2, cardTop + 6, cardW, cardBot - cardTop, 26);
+      card.fillStyle(0xfff3dc, 1).fillRoundedRect(cx - cardW / 2, cardTop, cardW, cardBot - cardTop, 26);
+      card.lineStyle(5, 0xd08a3c, 1).strokeRoundedRect(cx - cardW / 2 + 2.5, cardTop + 2.5, cardW - 5, cardBot - cardTop - 5, 24);
+      card.fillStyle(0xf6dfb6, 1).fillEllipse(cx, heroCY + 92, cardW * 0.8, 26); // bóng dưới chân hamster
+      card.setScale(0.9).setAlpha(0);
+      this.tweens.add({ targets: card, alpha: 1, scale: 1, duration: 260, ease: "Back.out" });
+      const rib = this.drawRibbon(cx, cardTop + 4, Math.min(cardW - 40, 280), 54, 0xe8643a, 0xa63a1c).setDepth(401);
+      const title = this.add.text(cx, cardTop + 2, tr("queueFull"), {
+        fontFamily: '"Lilita One", Arial, sans-serif', fontSize: "30px", color: "#ffffff", stroke: "#8a2c12", strokeThickness: 7,
+      }).setOrigin(0.5).setDepth(402);
+      objs.push(card, rib);
+      const hero = this.add.image(cx, heroCY + 6, "lose-hero").setDepth(401);
+      const ts = 190 / Math.max(hero.width, hero.height);
+      hero.setScale(ts * 0.4);
+      this.tweens.add({ targets: hero, scaleX: ts, scaleY: ts, duration: 360, ease: "Back.out" });
+      heroBottom = heroCY + 6 + (hero.height * ts) / 2;
+      objs.push(title, hero);
+    } else if (this.textures.exists("out-of-space")) {
       const hero = this.add.image(cx, heroCY, "out-of-space").setDepth(401);
       const ts = imgSize / hero.width;
       hero.setScale(ts * 0.4);
@@ -7810,7 +8655,7 @@ export class GameScene extends Phaser.Scene {
     objs.push(
       this.add
         .text(cx, heroBottom + 18, tr("reviveDesc"), {
-          fontFamily: "Arial, sans-serif", fontSize: "13px", color: "#e6d6c6", align: "center",
+          fontFamily: "Arial, sans-serif", fontSize: "13px", color: this.textures.exists("lose-hero") ? "#7a4a22" : "#e6d6c6", align: "center",
           wordWrap: { width: GAME_W - 90 },
         })
         .setOrigin(0.5)
@@ -7942,6 +8787,47 @@ export class GameScene extends Phaser.Scene {
   // banner LEVEL COMPLETE!; XU VÀNG toả tia + "+N" (art thật: public/art/coin.png — chưa
   // có thì placeholder makeCoinTexture); khối sự kiện Cỏ May Mắn nền tím; nút CLAIM xanh.
   // Tap bất kỳ đâu (hoặc CLAIM) → vào thẳng level tiếp theo như cũ.
+  /** Màu hamster cho popup: các màu khối của level (bỏ trùng), thiếu thì vài màu tươi. */
+  private popupColors(): number[] {
+    const cols = [...new Set(this.level.chests.map((c) => c.color).filter((c) => c >= 0 && c < COLORS.length))];
+    return cols.length ? cols : [1, 0, 3, 5];
+  }
+
+  /** Hamster đội mẩu bánh đi NGANG (khung 8-11 của sheet) cho popup / chuyển cảnh. */
+  private popupHamster(color: number, H: number, x: number, y: number, faceRight: boolean): Phaser.GameObjects.Container {
+    const sheet = hamsterSheet(this, color);
+    const ak = `${sheet}-side`;
+    if (!this.anims.exists(ak)) this.anims.create({ key: ak, frames: this.anims.generateFrameNumbers(sheet, { start: 8, end: 11 }), frameRate: 11, repeat: -1 });
+    const body = this.add.sprite(0, 0, sheet, 8).setOrigin(0.5, 0.92).setFlipX(!faceRight);
+    body.setScale(H / body.height);
+    body.play(ak);
+    const crumb = this.add.image(0, -H * 0.76, "ham-crumb").setOrigin(0.5, 0.86).setTint(COLORS[color] ?? 0xffffff);
+    crumb.setScale((H * 0.46) / crumb.width);
+    this.tweens.add({ targets: crumb, y: -H * 0.76 - 2, duration: 140, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    return this.add.container(x, y, [body, crumb]);
+  }
+
+  /** Ruy băng tiêu đề kiểu bánh: thân cam caramel, hai đuôi gấp sẫm phía sau. */
+  private drawRibbon(cx: number, cy: number, w: number, h: number, fill = 0xf59b2a, dark = 0xb8600f): Phaser.GameObjects.Graphics {
+    const g = this.add.graphics();
+    const tw = h * 0.9, td = h * 0.32; // đuôi: rộng, tụt xuống
+    for (const sgn of [-1, 1]) {
+      const ex = cx + sgn * (w / 2 - 6);
+      const ox = ex + sgn * tw;
+      g.fillStyle(dark, 1);
+      g.fillPoints([
+        { x: ex, y: cy - h / 2 + td }, { x: ox, y: cy - h / 2 + td }, { x: ox - sgn * h * 0.32, y: cy + td / 2 },
+        { x: ox, y: cy + h / 2 + td }, { x: ex, y: cy + h / 2 + td },
+      ], true);
+      g.fillStyle(0x7a3d08, 1); // nếp gấp
+      g.fillTriangle(ex, cy + h / 2, ex, cy + h / 2 + td, ex - sgn * td, cy + h / 2);
+    }
+    g.fillStyle(dark, 1).fillRoundedRect(cx - w / 2, cy - h / 2 + 4, w, h, 12);
+    g.fillStyle(fill, 1).fillRoundedRect(cx - w / 2, cy - h / 2, w, h, 12);
+    g.fillStyle(0xffffff, 0.22).fillRoundedRect(cx - w / 2 + 8, cy - h / 2 + 5, w - 16, h * 0.36, 8);
+    return g;
+  }
+
   private showWinModal(
     reward: number,
     cloverAward: ReturnType<typeof awardClovers> | undefined,
@@ -8009,84 +8895,29 @@ export class GameScene extends Phaser.Scene {
       if (closed) return;
       // phủ tối đè lên toàn bộ modal
       const tCover = this.add
-        .rectangle(cx, cy, GAME_W + 240, GAME_H + 240, 0x0d0d12, 1)
+        .rectangle(cx, cy, GAME_W + 240, GAME_H + 240, 0x2a170b, 1)
         .setDepth(500)
         .setInteractive(); // nuốt tap trong lúc chuyển cảnh
       objs.push(tCover);
-      const stageY = GAME_H * 0.45;
-      // bệ sáng + xe đứng giữa thở nhẹ
-      const tGlow = this.add.ellipse(cx, stageY + 52, 260, 58, 0xf5b52a, 0.25).setDepth(501);
+      const stageY = GAME_H * 0.42;
+      // HAMSTER (2026-11-22): chú hamster nâng miếng bánh đứng giữa, cả đoàn đội bánh chạy ngang
+      // dưới chân — thay xe + slime.
+      const tGlow = this.add.ellipse(cx, stageY + 104, 260, 54, 0xf5b52a, 0.25).setDepth(501);
       objs.push(tGlow);
       this.tweens.add({ targets: tGlow, scaleX: 1.1, alpha: 0.35, duration: 900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-      const carKey2 = this.textures.exists("car-complete") ? "car-complete" : this.textures.exists("car-2") ? "car-2" : "car-0";
-      const tCar = this.add.image(cx, stageY, carKey2).setDepth(502);
-      tCar.setScale(126 / Math.max(tCar.width, tCar.height));
-      objs.push(tCar);
-      this.tweens.add({ targets: tCar, y: stageY - 5, duration: 620, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-      const pool2 = [...new Set(this.level.chests.map((c) => c.color).filter((c) => c >= 0 && c < 19))];
-      const BRIGHT2 = [0, 1, 2, 3, 4, 5, 7, 17];
-      const sCols = pool2.filter((c) => !this.missingSlime.has(c) && BRIGHT2.includes(c));
-      if (!sCols.length) sCols.push(0);
-      // 5 slime so le chạy vào từ 2 mép → đứng cạnh xe → nhún → nhảy vòng cung lên nóc
-      for (let k = 0; k < 5; k++) {
-        const sKey2 = this.textures.exists(`slime-${sCols[k % sCols.length]}`) ? `slime-${sCols[k % sCols.length]}` : "slime-0";
-        const s2 = 42;
-        const fromLeft2 = k % 2 === 0;
-        this.time.delayedCall(80 + k * 260, () => {
+      const heroKey = this.textures.exists("car-complete") ? "car-complete" : "ham-house";
+      const tHero = this.add.image(cx, stageY, heroKey).setDepth(502);
+      const th = 190 / Math.max(tHero.width, tHero.height);
+      tHero.setScale(th);
+      objs.push(tHero);
+      this.tweens.add({ targets: tHero, y: stageY - 8, duration: 620, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+      const tCols = this.popupColors();
+      for (let k = 0; k < 6; k++) {
+        this.time.delayedCall(k * 230, () => {
           if (closed) return;
-          const mkLeg = () => {
-            const lg = this.add.graphics();
-            lg.fillStyle(0x2f2f38, 1);
-            lg.fillRoundedRect(-4, 0, 8, 12, 3);
-            return lg;
-          };
-          const lL = mkLeg(); const lR = mkLeg();
-          lL.setPosition(-9, s2 * 0.3); lR.setPosition(9, s2 * 0.3);
-          const bd = this.add.image(0, 0, sKey2);
-          bd.setDisplaySize(s2, s2);
-          const sl = this.add.container(fromLeft2 ? -32 : GAME_W + 32, stageY + 44, [lL, lR, bd]).setDepth(503);
-          sl.rotation = fromLeft2 ? 0.14 : -0.14;
-          objs.push(sl);
-          this.tweens.add({ targets: lL, y: s2 * 0.3 + 7, duration: 78, yoyo: true, repeat: -1 });
-          this.tweens.add({ targets: lR, y: s2 * 0.3 + 7, duration: 78, yoyo: true, repeat: -1, delay: 39 });
-          this.tweens.add({ targets: bd, y: -4, duration: 78, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-          this.tweens.add({
-            targets: sl, x: cx + (fromLeft2 ? -84 : 84), duration: 460, ease: "Sine.out",
-            onComplete: () => {
-              if (closed) return;
-              this.tweens.killTweensOf(lL); this.tweens.killTweensOf(lR); this.tweens.killTweensOf(bd);
-              lL.setPosition(-9, s2 * 0.3); lR.setPosition(9, s2 * 0.3); bd.setPosition(0, 0);
-              sl.rotation = 0;
-              this.tweens.add({
-                targets: sl, scaleX: 1.16, scaleY: 0.74, duration: 110, ease: "Quad.out", // nhún lấy đà
-                onComplete: () => {
-                  if (closed) return;
-                  sl.setScale(0.88, 1.18);
-                  this.tweens.add({ targets: sl, x: cx, duration: 300, ease: "Linear" });
-                  this.tweens.add({
-                    targets: sl, y: tCar.y - 70, duration: 150, ease: "Quad.out",
-                    onComplete: () => {
-                      this.tweens.add({
-                        targets: sl, y: tCar.y - 22, duration: 150, ease: "Quad.in",
-                        onComplete: () => {
-                          Audio.board(); // pop nhảy lên xe
-                          this.tweens.add({
-                            targets: sl, y: tCar.y, scale: 0.12, alpha: 0.15, duration: 140, ease: "Back.in",
-                            onComplete: () => {
-                              this.tweens.killTweensOf(sl); sl.destroy();
-                              if (closed) return;
-                              const cb = tCar.scaleX;
-                              this.tweens.add({ targets: tCar, scaleX: cb * 1.1, scaleY: cb * 1.1, duration: 80, yoyo: true });
-                            },
-                          });
-                        },
-                      });
-                    },
-                  });
-                },
-              });
-            },
-          });
+          const ham = this.popupHamster(tCols[k % tCols.length], 40, -30, stageY + 130, true).setDepth(503);
+          objs.push(ham);
+          this.tweens.add({ targets: ham, x: GAME_W + 40, duration: 1700, ease: "Linear", onComplete: () => ham.destroy() });
         });
       }
       // Loading... với dấu chấm nhảy
@@ -8110,9 +8941,10 @@ export class GameScene extends Phaser.Scene {
 
     // nền: LEVEL đang chơi chỉ còn THẤP THOÁNG sau lớp phủ tối 97% (user 2026-08-01
     // "giảm sâu hơn nhiều nữa" — 0.92 vẫn còn rõ quá)
-    const cover = this.add
-      .rectangle(cx, cy, GAME_W + 240, GAME_H + 240, 0x0d0d12, 0.97)
-      .setDepth(399);
+    // nền NÂU ẤM (theme hamster) thay nền đen xanh — level chỉ còn thấp thoáng phía sau
+    const cover = this.add.graphics().setDepth(399);
+    cover.fillGradientStyle(0x5a3416, 0x5a3416, 0x1e1008, 0x1e1008, 0.97);
+    cover.fillRect(cx - (GAME_W + 240) / 2, cy - (GAME_H + 240) / 2, GAME_W + 240, GAME_H + 240);
     objs.push(cover);
     const dim = this.add.rectangle(cx, cy, GAME_W + 240, GAME_H + 240, 0x000000, 0.001).setDepth(400).setInteractive();
     dim.on("pointerdown", claim);
@@ -8141,156 +8973,78 @@ export class GameScene extends Phaser.Scene {
       objs.push(goldTextObj);
     }
 
-    // ---- HERO: xe giữa + slime chạy-nhún-nhảy tót lên, LẶP vô hạn ----
-    // (2026-08-01 user: cả bố cục DỊCH XUỐNG + ZOOM to hơn — màn cũ dồn lên trên, dưới trống)
+    // ---- HERO (HAMSTER — user 2026-11-22: "vẽ các pop-up khi thắng, khi thua, bỏ các xe đi; cùng
+    // theme hamster nhặt bánh về"): NHÀ BÁNH MÌ giữa sân, hamster đủ màu của level đội mẩu bánh chạy
+    // vào từ hai bên rồi nhảy tót vào cửa — nhà nhún mỗi lần một chú về. Thay cảnh slime nhảy lên xe.
     const heroCY = cy - 150;
-    const glow = this.add.ellipse(cx, heroCY + 58, 300, 66, 0xf5b52a, 0.28).setDepth(401);
+    const groundY = heroCY + 70;
+    const glow = this.add.ellipse(cx, groundY - 4, 330, 64, 0xf5b52a, 0.26).setDepth(401);
     objs.push(glow);
-    this.tweens.add({ targets: glow, scaleX: 1.12, alpha: 0.4, duration: 900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    // Xe LUÔN màu VÀNG (id 2 — user 2026-08-01 "chọn luôn xe màu vàng, thêm độ chói");
-    // slime chỉ lấy các màu TƯƠI SÁNG có art mặt cười (bỏ xám/nâu/trắng đục).
-    const pool = [...new Set(this.level.chests.map((c) => c.color).filter((c) => c >= 0 && c < 19))];
-    const BRIGHT = [0, 1, 2, 3, 4, 5, 7, 17];
-    const facePool = pool.filter((c) => !this.missingSlime.has(c) && BRIGHT.includes(c));
-    const slimeCols = facePool.length ? facePool : [0, 3, 4].filter((c) => !this.missingSlime.has(c));
-    if (!slimeCols.length) slimeCols.push(0);
-    // ưu tiên art xe 3D riêng cho màn thắng; thiếu → xe vàng thường
-    const carKey = this.textures.exists("car-complete") ? "car-complete" : this.textures.exists("car-2") ? "car-2" : "car-0";
-    const car = this.add.image(cx, heroCY, carKey).setDepth(402);
-    car.setScale(152 / Math.max(car.width, car.height)); // +15% (user 2026-08-01)
-    objs.push(car);
-    this.tweens.add({ targets: car, y: heroCY - 5, duration: 640, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    // độ chói: vệt glint trắng loé trên thân xe theo nhịp
-    timers.push(
-      this.time.addEvent({
-        delay: 1300,
-        loop: true,
-        callback: () => {
-          if (closed) return;
-          const gx = car.x + (Math.random() * 70 - 35);
-          const gy = car.y + (Math.random() * 50 - 30);
-          const glint = this.add
-            .text(gx, gy, "✦", { fontSize: "22px", color: "#ffffff" })
-            .setOrigin(0.5)
-            .setDepth(404)
-            .setAlpha(0)
-            .setScale(0.3);
-          objs.push(glint);
-          this.tweens.add({ targets: glint, alpha: 0.95, scale: 1.1, duration: 170, yoyo: true, ease: "Sine.inOut", onComplete: () => glint.destroy() });
-        },
-      })
-    );
-
-    // sao lấp lánh quanh hero (như video)
+    this.tweens.add({ targets: glow, scaleX: 1.12, alpha: 0.38, duration: 900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    const house = this.add.image(cx, groundY + 6, "ham-house").setOrigin(0.5, 1).setDepth(403);
+    const hs = 200 / house.width;
+    house.setScale(hs * 0.3);
+    this.tweens.add({ targets: house, scaleX: hs, scaleY: hs, duration: 420, ease: "Back.out" });
+    objs.push(house);
+    const homeCols = this.popupColors();
+    // lấp lánh quanh nhà
     timers.push(
       this.time.addEvent({
         delay: 260,
         loop: true,
         callback: () => {
           if (closed) return;
-          const sx = cx + (Math.random() * 260 - 130);
-          const sy = heroCY + (Math.random() * 150 - 95);
           const star = this.add
-            .text(sx, sy, "✦", { fontSize: `${10 + Math.random() * 12}px`, color: "#ffe9a0" })
+            .text(cx + (Math.random() * 300 - 150), heroCY + (Math.random() * 150 - 100), "✦", { fontSize: `${10 + Math.random() * 12}px`, color: "#ffe9a0" })
             .setOrigin(0.5)
-            .setDepth(403)
+            .setDepth(402)
             .setAlpha(0);
           objs.push(star);
           this.tweens.add({ targets: star, alpha: 1, scale: 1.25, duration: 240, yoyo: true, ease: "Sine.inOut", onComplete: () => star.destroy() });
         },
       })
     );
-
-    // mỗi ~1.15s một slime: chạy tới cạnh xe → đứng nhún lấy đà → nhảy vòng cung lên nóc
-    // → bẹt tiếp đất → chui tọt vào (xe nhún) — vòng lặp sống động thay con ong đứng yên.
     let heroTick = 0;
-    const spawnHeroSlime = () => {
+    const spawnHeroHam = () => {
       if (closed) return;
       const k = heroTick++;
-      const col = slimeCols[k % slimeCols.length];
-      const sKey = this.textures.exists(`slime-${col}`) ? `slime-${col}` : "slime-0";
       const fromLeft = k % 2 === 0;
-      const s = 53; // +15% (user 2026-08-01)
-      const legMk = () => {
-        const g = this.add.graphics();
-        g.fillStyle(0x2f2f38, 1);
-        g.fillRoundedRect(-4, 0, 8, 12, 3);
-        return g;
-      };
-      const legL = legMk();
-      const legR = legMk();
-      legL.setPosition(-9, s * 0.3);
-      legR.setPosition(9, s * 0.3);
-      const body = this.add.image(0, 0, sKey);
-      body.setDisplaySize(s, s);
-      const cont = this.add.container(fromLeft ? -34 : GAME_W + 34, heroCY + 48, [legL, legR, body]).setDepth(403);
-      cont.rotation = fromLeft ? 0.14 : -0.14;
-      objs.push(cont);
-      this.tweens.add({ targets: legL, y: s * 0.3 + 7, duration: 80, yoyo: true, repeat: -1 });
-      this.tweens.add({ targets: legR, y: s * 0.3 + 7, duration: 80, yoyo: true, repeat: -1, delay: 40 });
-      this.tweens.add({ targets: body, y: -4, duration: 80, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-      const standX = cx + (fromLeft ? -98 : 98);
-      let si = 0;
-      const step = () => {
-        if (closed) return;
-        const f = seq[si++];
-        if (f) f();
-      };
-      const seq = [
-        () => this.tweens.add({ targets: cont, x: standX, duration: 560, ease: "Sine.out", onComplete: step }),
-        () => {
-          // đứng thẳng lại + NHÚN lấy đà
-          this.tweens.killTweensOf(legL);
-          this.tweens.killTweensOf(legR);
-          this.tweens.killTweensOf(body);
-          legL.setPosition(-9, s * 0.3);
-          legR.setPosition(9, s * 0.3);
-          body.setPosition(0, 0);
-          cont.rotation = 0;
-          this.tweens.add({ targets: cont, scaleX: 1.18, scaleY: 0.72, duration: 120, ease: "Quad.out", onComplete: step });
-        },
-        () => {
-          // NHẢY VÒNG CUNG lên nóc xe: x đi ngang đều, y bay lên rồi rơi xuống
-          cont.setScale(0.86, 1.2);
-          this.tweens.add({ targets: cont, x: cx, duration: 360, ease: "Linear" });
+      const ham = this.popupHamster(homeCols[k % homeCols.length], 50, fromLeft ? -40 : GAME_W + 40, groundY, fromLeft);
+      ham.setDepth(404);
+      objs.push(ham);
+      const doorX = cx + (fromLeft ? -16 : 16);
+      this.tweens.add({
+        targets: ham, x: doorX, duration: 1250, ease: "Linear",
+        onComplete: () => {
+          if (closed) return;
+          // nhảy tót vào cửa: bật lên rồi thu nhỏ biến vào trong
+          this.tweens.add({ targets: ham, y: groundY - 26, duration: 150, ease: "Quad.out", yoyo: true });
           this.tweens.add({
-            targets: cont, y: car.y - 76, duration: 180, ease: "Quad.out",
-            onComplete: () => this.tweens.add({ targets: cont, y: car.y - 26, duration: 180, ease: "Quad.in", onComplete: step }),
+            targets: ham, x: cx, scale: 0.25, alpha: 0, duration: 300, delay: 120, ease: "Quad.in",
+            onComplete: () => {
+              this.tweens.killTweensOf(ham);
+              ham.destroy();
+              if (closed) return;
+              Audio.homeIn();
+              this.tweens.add({ targets: house, scaleX: hs * 1.07, scaleY: hs * 0.94, duration: 90, yoyo: true, ease: "Quad.out" });
+            },
           });
         },
-        () => this.tweens.add({ targets: cont, scaleX: 1.25, scaleY: 0.7, duration: 85, yoyo: true, ease: "Quad.out", onComplete: step }),
-        () =>
-          this.tweens.add({
-            targets: cont, y: car.y, scale: 0.12, alpha: 0.15, duration: 150, ease: "Back.in",
-            onComplete: () => {
-              this.tweens.killTweensOf(cont);
-              cont.destroy();
-              if (closed) return;
-              const s0 = car.scaleX;
-              this.tweens.add({ targets: car, scaleX: s0 * 1.12, scaleY: s0 * 1.12, duration: 90, yoyo: true, ease: "Quad.out" });
-            },
-          }),
-      ];
-      step();
+      });
     };
-    spawnHeroSlime();
-    timers.push(this.time.addEvent({ delay: 1150, loop: true, callback: spawnHeroSlime }));
+    spawnHeroHam();
+    timers.push(this.time.addEvent({ delay: 650, loop: true, callback: spawnHeroHam }));
 
     // ---- banner LEVEL COMPLETE! — pill VÀNG GOLD bóng như ảnh mẫu (2026-08-01):
     // nền vàng + vệt sáng nửa trên giả gloss + viền hổ phách.
     const bw = Math.min(GAME_W - 56, 330);
     const bannerY = cy - 32;
-    const banner = this.add.graphics().setDepth(402);
-    banner.fillStyle(0xf7b425, 1);
-    banner.fillRoundedRect(cx - bw / 2, bannerY - 30, bw, 60, 29);
-    banner.fillStyle(0xffd95e, 0.85); // gloss nửa trên
-    banner.fillRoundedRect(cx - bw / 2 + 5, bannerY - 25, bw - 10, 26, 13);
-    banner.lineStyle(4, 0xd88f10, 1);
-    banner.strokeRoundedRect(cx - bw / 2, bannerY - 30, bw, 60, 29);
+    // HAMSTER (2026-11-22): RUY BĂNG caramel hai đuôi gấp thay pill vàng.
+    const banner = this.drawRibbon(cx, bannerY, bw - 50, 58).setDepth(402);
     banner.setAlpha(0);
     objs.push(banner);
     const bText = this.add
-      .text(cx, bannerY, tr("levelComplete"), { fontFamily: '"Lilita One", "Arial Black", Arial, sans-serif', fontSize: "28px", color: "#ffffff", stroke: "#b97a08", strokeThickness: 5 })
+      .text(cx, bannerY - 1, tr("levelComplete"), { fontFamily: '"Lilita One", "Arial Black", Arial, sans-serif', fontSize: "28px", color: "#ffffff", stroke: "#8a4508", strokeThickness: 6 })
       .setOrigin(0.5)
       .setDepth(403)
       .setScale(0.2);
@@ -8417,7 +9171,7 @@ export class GameScene extends Phaser.Scene {
     let claimY = Math.min(stackH ? py + stackH + 56 : cy + 262, GAME_H - 32); // 2026-08-01: CLAIM hạ xuống thêm
     if (cloverH) {
       const panel = this.add.graphics().setDepth(401);
-      panel.fillStyle(0x6b5aa8, 0.95);
+      panel.fillStyle(0x7a4a8c, 0.95); // tím mận ấm hơn
       panel.fillRoundedRect(cx - pw / 2, py, pw, cloverH, 16);
       panel.lineStyle(3, 0x8d7cc9, 1);
       panel.strokeRoundedRect(cx - pw / 2, py, pw, cloverH, 16);
@@ -8445,9 +9199,9 @@ export class GameScene extends Phaser.Scene {
       const sy = py + cloverH + (cloverH ? STACK_GAP : 0);
       const D = 401;
       const strip = this.add.graphics().setDepth(D);
-      strip.fillStyle(0x2f3357, 0.96);
+      strip.fillStyle(0x6e3f1c, 0.96); // nâu bánh nướng (theme hamster) thay xanh đêm
       strip.fillRoundedRect(cx - pw / 2, sy, pw, unlockH, 15);
-      strip.lineStyle(3, 0x5a61a0, 1);
+      strip.lineStyle(3, 0xb87a3e, 1);
       strip.strokeRoundedRect(cx - pw / 2, sy, pw, unlockH, 15);
       objs.push(strip);
 
@@ -8483,7 +9237,7 @@ export class GameScene extends Phaser.Scene {
       objs.push(
         this.add
           .text(bx, sy + 15, tr(un.us.find((u) => u.labelKey)?.labelKey ?? "unlockNext"), {
-            fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "9px", color: "#8f96cc",
+            fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "9px", color: "#e8c08a",
           })
           .setOrigin(0, 0.5)
           .setLetterSpacing(0.6)
@@ -8493,7 +9247,7 @@ export class GameScene extends Phaser.Scene {
       // tween, nên nó là cách đọc của chính thanh chứ không phải một nhãn rời.
       const pctTxt = this.add
         .text(bxEnd, sy + 15, "0%", {
-          fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "13px", color: "#b9bee6",
+          fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "13px", color: "#ffe2b0",
         })
         .setOrigin(1, 0.5)
         .setDepth(D + 1);
@@ -8501,7 +9255,7 @@ export class GameScene extends Phaser.Scene {
 
       const bw2 = bxEnd - bx, by = sy + 30, bh = 10;
       const track = this.add.graphics().setDepth(D + 1);
-      track.fillStyle(0x171a30, 1);
+      track.fillStyle(0x3a200c, 1);
       track.fillRoundedRect(bx, by, bw2, bh, bh / 2);
       objs.push(track);
       const fill = this.add.graphics().setDepth(D + 2);

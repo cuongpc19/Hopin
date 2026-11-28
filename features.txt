@@ -114,7 +114,7 @@ KEY: pf_gold, pf_gold_reset, pf_freebuys (nếu bật lại giới hạn)
 3) BOOSTER
 ────────────────────────────────────────────────────────────────────────────
 • 4 loại + mở khoá theo level + tặng free khi mở:
-    Add=300 (Lv6) · Grab=500 (Lv11) · Shuffle=600 (Lv16) · Magnet=600 (Lv21)
+    Add=300 (Lv6) · Grab=500 (Lv11) · Shuffle=600 (Lv17 — từ 2026-11-24, trước Lv16) · Magnet=600 (Lv21)
     Tặng free (FREE_GIFT)=3 cái khi tới level mở khoá.
 • Hết hàng (badge đỏ 0) -> chạm vào hiện hộp "Buy?" -> mua bằng gold, +1 vào kho ->
   chạm lần nữa để dùng (mua tách khỏi dùng, tránh mua hụt).
@@ -1515,6 +1515,59 @@ soi designed.json nên bộ này chưa từng đi qua nó), bàn nào đang th�
 TRIỂN KHAI: luật /sessions phải deploy riêng — `firebase deploy --only database` — không thì
 dashboard báo lỗi 401 ở mục A/B và mọi cột về phiên để trống.
 
+────────────────────────────────────────────────────────────────────────────
+41) TRANG DESIGN LEVEL HAMSTER: CHỈ SỬA HÀNG CHỜ (user 2026-11-24)
+
+Mở: `npm run dev` → /editor  (trang design cũ cho level xe chuyển sang /editor-xe).
+File: tools/crumb-editor.html — giao diện lấy từ trang cũ; API trong vite.config.ts.
+
+• Tranh (crumb.json, do scripts/build-crumb.mjs dựng) CHỈ XEM, không sửa được. Có thanh trượt
+  "Bóc tới lớp k" (xem tranh còn lại sau k lớp bóc) và tuỳ chọn hiện đường chia mẩu.
+• Sửa HÀNG CHỜ: màu, số mẩu, khối "?" (buried), nối nhóm bên phải / bên dưới (pairId, ≤4),
+  chia đôi, gộp khối cùng màu, thêm/xoá, số cột (lanes), số ô chờ (bays), hoàn tác Ctrl+Z.
+  Chia mẩu dùng CHUNG src/game/patches.js với game và bộ dựng.
+• MỖI CỘT LÀ MỘT HÀNG CHỜ (user 2026-11-24): thả LÊN khối = đổi chỗ đúng 2 khối; thả vào KHE
+  giữa 2 khối = chèn vào cột đó; thả vào ô "＋ cuối cột" = xuống cuối cột; chia đôi = 2 nửa chồng
+  trong cùng cột. Cột lệch độ dài thì mỗi khối lưu thêm `lane` (cột, từ 0) — Chest.lane, game
+  (GameScene.buildInventory) và build-crumb đọc `lane ?? i`; cột đều thì vẫn ghi kiểu cũ (khối i →
+  cột i % số-cột). Booster Shuffle chia lại kiểu cũ.
+• Bảng "Màu trên tranh ↔ ghế trên khối": mỗi màu số mẩu phải BẰNG tổng số trên khối; nút
+  "Cân lại số" sửa lệch. Báo lỗi nhóm nối kẹt vĩnh viễn (hai khối cùng nhóm trong một cột có
+  khối lạ chen giữa — đúng luật GameScene.launchFromInventory).
+• Nút "Đo": chép NGUYÊN bot của build-crumb (tức thời + có thời gian, 3 trình độ, cùng hạt) →
+  đo L5 ra 83% / 82% / 83%, khớp đúng MEASURE_ONLY của bộ dựng. Thang tương đối, chưa phải người thật.
+• Lưu: chỉ ghi chests/lanes/bays của level đó vào crumb.json (đọc file mới trước khi ghi; từ
+  chối nếu tranh vừa bị dựng lại — so chữ ký tranh), và chép thêm vào src/levels/crumb-manual.json.
+  build-crumb.mjs (từ 2026-11-24) đọc lại crumb-manual.json ngay trước khi ghi: level nào chữ ký
+  tranh còn khớp thì GIỮ hàng chờ sửa tay (in ⚠), tranh đã đổi thì không áp được (cũng in ⚠).
+  Muốn bỏ sửa tay, dùng hàng chờ mới của bộ dựng: IGNORE_MANUAL=7,9 (hoặc =1 cho tất cả).
+
+────────────────────────────────────────────────────────────────────────────
+42) HAMSTER FEAST: TÊN MỚI, 100 LEVEL, HẾT LEVEL, ẢNH + VIDEO CRAZYGAMES (user 2026-11-24)
+
+• TÊN GAME = "Hamster Feast" (thay "Hop In!"): tab, màn chờ index.html (nền cam #e8a05a), poster
+  mở đầu public/art/hamster/splash.jpg (bản B: splash-b.jpg), tên app Android (appId GIỮ com.hopin.game),
+  package.json, site/ (landing + privacy). Khoá localStorage hopin_* giữ nguyên (đổi là mất dữ liệu).
+• CHỮ TRONG GAME nói kiểu hamster (src/game/i18n.ts): khối (block) · ô chờ · hamster · mẩu bánh (crumb) ·
+  tranh · nhà bánh — không còn xe / slime / đường.
+• L1-5 KHÔNG CÓ CHỮ TUTORIAL (trừ booster): showTutHint giữ tay chỉ + vòng sáng, bỏ chữ; tutFloatTip bỏ;
+  bài dạy khối nối dây dời tới level nối dây đầu tiên từ L6.
+• L4 ↔ L5 đổi chỗ: L4 = pizza (khó), L5 = nhà (~80%). Nhãn HARD VẪN Ở L5 (user: "vẫn để nhãn level 5 là
+  hard"): trường `tier` trong crumb.json (L4 normal, L5 hard → crumbTier → levelDifficulty).
+• TỐC ĐỘ mặc định x2 (pf_speed = "1" mới về x1); tutorial chỉ nút x2 ở L1 đã gỡ.
+• MẨU BÁNH trên đầu hamster lúc mang về to GẤP ĐÔI (cạnh 0.92H, hamsterFleet.ts) — khung tránh tranh nâng theo.
+• 100 LEVEL: L41-100 thành level hamster (hết xe). 12 màn khó (chia hết cho 5) vẽ mới kiểu Colony
+  (Manythings/hamster-art/l100/hard), 14 tranh mới không con vật (l100/n1, n2), 23 tranh ChatGPT chưa
+  dùng + 11 tranh game tham khảo user để dành. Dựng NHANH (fast: true — CHƯA ĐO ĐỘ KHÓ, chỉ bảo đảm có
+  nhân chứng thắng). LEVEL_COUNT = 100.
+• HẾT LEVEL: thắng L100 → Home ô "HẾT LEVEL" + thẻ "Level mới đang được cập nhật — quay lại sau nhé!"
+  (LevelSelectScene.showAllDone; tự bật một lần mỗi phiên, bấm ô để xem lại).
+• DỌN BẢN BUILD (2026-11-24): 8.4 MB → 3.6 MB. Bản build bỏ dữ liệu level xe (designed.json chỉ còn ở DEV)
+  và không nạp / không đóng gói ảnh game xe khi mọi level là hamster (CAR_ART trong GameScene.preload;
+  danh sách loại trong scripts/optimize-art.mjs). L1 hamster: tutorial bàn tay chỉ vào khối, KHÔNG chữ.
+• CRAZYGAMES: store/crazygames/ — 3 bìa (node scripts/make-covers.mjs, nguồn vẽ ở src/) + 2 video preview
+  (ngang 1920×1080, dọc 1080×1620; ~18 s, không tiếng, mở bằng ảnh bìa, không con trỏ — quay bằng bot
+  bước tay từng khung). Mô tả tiếng Anh: CRAZYGAMES.md §5.4.
 ────────────────────────────────────────────────────────────────────────────
 GHI CHÚ CHUNG
 ────────────────────────────────────────────────────────────────────────────

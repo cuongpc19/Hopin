@@ -294,6 +294,10 @@ grep -oE '(src|href)="/[^"]*"' dist/index.html            # phải RỖNG: cấm
 ```
 
 Đo 2026-08-08: 98 file · 5.93 MB · tải lần đầu 2.57 MB · không có đường dẫn tuyệt đối.
+Đo 2026-11-24 (Hamster Feast, sau khi dọn đồ game xe): 33 file · 3.63 MB · code 2.82 MB (nén khi truyền 506 KB).
+Bản build không nhúng designed.json (level xe) và không nạp/đóng gói ảnh game xe khi mọi level là hamster
+(GameScene.preload CAR_ART · scripts/optimize-art.mjs). Muốn bot điều khiển được bản build để kiểm: build
+thử với VITE_HOOK=1 (mở window.__gs), kiểm xong build lại KHÔNG có cờ đó rồi mới nộp.
 
 ### 5.3 Khai trong hồ sơ
 
@@ -306,7 +310,7 @@ grep -oE '(src|href)="/[^"]*"' dist/index.html            # phải RỖNG: cấm
       **Progress Save** (không bật thì module `data` bị vô hiệu)
 - [ ] Mô tả game + phần điều khiển (**bắt buộc tiếng Anh** — bản nháp ở §5.4)
 - [x] Ba ảnh bìa: `store/crazygames/` (1920×1080 · 800×1200 · 800×800)
-- [ ] **Video preview — CHƯA CÓ, đây là thứ duy nhất còn chặn việc nộp**
+- [x] Video preview (ngang 1920×1080 + dọc 1080×1620, 2026-11-24) — `store/crazygames/preview-*.mp4`
 - [ ] URL Chính sách bảo mật (bắt buộc vì đã có telemetry — xem §6)
 
 ⚠ **Đừng đặt link chính sách bảo mật TRONG game.** CrazyGames cấm link ra ngoài. URL đó chỉ
@@ -355,24 +359,34 @@ npx firebase-tools deploy --only hosting
 
 ### 5.4 Bản nháp chữ cho hồ sơ
 
-**Tên:** Hop In!
+**Tên:** Hamster Feast (đổi 2026-11-24, thay "Hop In!" của game xe)
 
 **Mô tả ngắn:**
-> Tap a car, send it around the track, and watch it scoop up every slime of its colour.
+> Tap a block and a team of hamsters runs out to carry every cake crumb of its colour home.
 
 **Mô tả dài:**
-> Cute cars circle a board of coloured slimes, peeling a hidden picture from the outside in.
-> Tap a car to send it out — but careful, launching a car locks its bay until it comes back
-> full. Every tap is a commitment. Read the queue, pick your moment, and clear the picture
-> before you run out of room.
+> A picture made of tiny cake crumbs sits on a wooden tray, and a hungry hamster family wants
+> every last bit of it. Tap a coloured block in the queue: it takes a waiting bay, and its
+> hamsters run out to fetch crumbs of that colour, one each, back to the bread house. Hamsters
+> can only reach crumbs that are open from the edge, so the order you send blocks matters. Fill
+> every bay with colours nobody can reach and you are stuck.
 >
-> · 190+ hand-designed levels, each one a different picture
-> · Boosters to dig you out of trouble: Add a bay, Grab any car, Shuffle the queue, Magnet
-> · Rock walls, stacked slimes and linked twin cars keep the later levels honest
-> · One-thumb play — no timers on your first hour
+> · Hundreds of hand-made picture levels in bright, beautiful colours (user 2026-11-24; game hiện có 100 — nếu chưa thêm thì dùng "100+")
+> · Hard levels that ask you to read the whole queue before you tap
+> · Linked blocks that move together, and "?" blocks that hide their colour until they reach the front
+> · Four boosters for tight spots: Add a bay, Grab any block, Shuffle the queue, Magnet a whole patch
+> · A x2 button to watch the hamsters run faster
+> · One-thumb play, no timers
+(cập nhật 2026-11-24: 100 level, đủ 4 booster — bản cũ ghi 40 level, 3 booster)
 
 **Điều khiển:**
-> Tap or click a car to send it onto the track. That's it — no keyboard needed.
+> Tap or click a block in the queue to send its hamsters out. Tap x2 to speed them up. No
+> keyboard needed.
+
+**Ảnh + video (2026-11-24):** `store/crazygames/` — cover-landscape-1920x1080.jpg, cover-portrait-800x1200.jpg,
+cover-square-800x800.jpg (`node scripts/make-covers.mjs`, nguồn vẽ ở `store/crazygames/src/`) và
+preview-landscape-1920x1080.mp4, preview-portrait-1080x1620.mp4 (quay bằng bot, không con trỏ, không tiếng,
+mở đầu bằng ảnh bìa đúng luật).
 
 ### 5.5 Sau khi nộp
 

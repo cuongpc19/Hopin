@@ -89,3 +89,4 @@ scripts/_*.err
 # Rác quét winrate: mỗi lượt shard đẻ ra hàng trăm _<tên>-<số>.json/.err
 scripts/_*-[0-9]*.json
 scripts/_*-[0-9]*.err
+.playtest/

@@ -14,7 +14,7 @@ function hideBootScreen() {
   setTimeout(() => el.remove(), 350);
 }
 
-// First screen on launch: the "Hop In!" poster, full-screen, tap to play.
+// First screen on launch: the "Hamster Feast" poster, full-screen, tap to play.
 export class SplashScene extends Phaser.Scene {
   constructor() {
     super("splash");
@@ -25,7 +25,9 @@ export class SplashScene extends Phaser.Scene {
     // the picture they just clicked on CrazyGames. The old hopin2.jpg also spelled the name
     // "Hop-in" straight into the artwork, which no longer matched anything else.
     // It stays in public/art untouched if this ever needs reverting.
-    this.load.image("splash", "art/splash-hopin.jpg");
+    // HAMSTER (user 2026-11-24: "đặt lại tên game là Hamster Feast"): poster mới vẽ bằng Codex, bản A
+    // (trong hang bánh). Bản B (đồng cỏ) nằm sẵn ở art/hamster/splash-b.jpg nếu muốn đổi.
+    this.load.image("splash", "art/hamster/splash.jpg");
   }
 
   create() {
@@ -47,8 +49,8 @@ export class SplashScene extends Phaser.Scene {
     const dpr = this.scale.gameSize.width / GAME_W;
     this.cameras.main.setZoom(dpr);
     this.cameras.main.centerOn(GAME_W / 2, GAME_H / 2);
-    this.cameras.main.setBackgroundColor(0xf4efe0); // cream, matches poster top
-    setPageBackground(0xf4efe0); // …and the bands outside the canvas, so the poster floats on cream
+    this.cameras.main.setBackgroundColor(0xc66d2c); // nâu cam như mép poster hamster
+    setPageBackground(0xc66d2c); // …and the bands outside the canvas, so the poster blends in
 
     // Poster, scaled to COVER the screen (crop overflow, no stretch).
     const img = this.add.image(GAME_W / 2, GAME_H / 2, "splash");
@@ -202,14 +204,17 @@ export class SplashScene extends Phaser.Scene {
     // ba tấm CHỈ Home dùng (nền + hai mascot, ~190 KB) để `maybeGo` quyết sau, vì người chơi
     // mới đi thẳng vào màn chơi thì tải chúng là tải phí đúng vào lúc mạng eo hẹp nhất.
     this.load.image("star-icon", "art/star.png");
-    for (const b of ["add", "hand", "refresh", "magnet"]) this.load.image(`booster-${b}`, `art/booster-${b}.png`);
+    // HAMSTER (2026-11-24): CÙNG ẢNH với GameScene/Home. Splash nạp trước nên nó giữ khoá — nạp ảnh
+    // xe cũ ở đây thì lời nạp ảnh hamster ở các scene sau bị Phaser bỏ qua (trùng khoá), và Home
+    // cứ hiện xe + slime cũ.
+    for (const b of ["add", "hand", "refresh", "magnet"]) this.load.image(`booster-${b}`, `art/hamster/ui/booster-${b}.png`);
     let homeArtQueued = false;
     const queueHomeArt = () => {
       if (homeArtQueued) return;
       homeArtQueued = true;
-      this.load.image("background2", "art/background2.jpg");
-      this.load.image("avatar", "art/slime-3.png");
-      this.load.image("start-slime", "art/slime-3.png");
+      this.load.image("background2", "art/hamster/ui/bg-home.jpg");
+      this.load.image("avatar", "art/hamster/ui/mascot.png");
+      this.load.image("start-slime", "art/hamster/ui/mascot.png");
       this.load.start(); // Phaser cho phép nối thêm vào hàng đợi rồi chạy tiếp
     };
     // Leave as soon as BOTH the Home art and the saved progress are ready, but never

@@ -13,14 +13,13 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
-    <!-- "Hop in", not "Hop In!" — this has to match the logo on the store covers and the
-         title on the CrazyGames listing, which requires the title to be the same as the
-         one shown in the game (user 2026-08-10). -->
-    <title>Hop in</title>
+    <!-- Tên game "Hamster Feast" (user 2026-11-24, thay "Hop in") — phải khớp chữ trên poster
+         art/hamster/splash.jpg và tên trên store (CrazyGames đòi tên trong game = tên listing). -->
+    <title>Hamster Feast</title>
     <!-- Fetch the splash poster in parallel with the JS bundle so it's already
          cached by the time Phaser boots — the splash then appears the instant the
          engine is ready instead of after a second round-trip. -->
-    <link rel="preload" as="image" href="art/splash-hopin.jpg" />
+    <link rel="preload" as="image" href="art/hamster/splash.jpg" />
     <!-- Font tròn-mập kiểu game (Lilita One, OFL) cho banner LEVEL COMPLETE!/CLAIM —
          bundle nội bộ, preload + @font-face để canvas Phaser có sẵn lúc vẽ text. -->
     <link rel="preload" as="font" type="font/ttf" href="fonts/LilitaOne.ttf" crossorigin />
@@ -37,7 +36,7 @@
         height: 100%;
         /* Match the game's base color so the FIT letterbox bars (top/bottom on
            tall screens) blend in instead of showing as a bare white strip. */
-        background: #bfe3a0;
+        background: #e8a05a; /* cam bánh nướng như poster hamster (trước: #bfe3a0 cỏ của game xe) */
         overflow: hidden;
         overscroll-behavior: none;
         touch-action: none;
@@ -69,7 +68,7 @@
         align-items: center;
         justify-content: center;
         gap: 22px;
-        background: #bfe3a0;
+        background: #e8a05a;
         font-family: Arial, sans-serif;
         z-index: 10;
         transition: opacity 0.3s ease;
@@ -81,7 +80,7 @@
       #boot .title {
         font-size: 44px;
         font-weight: 800;
-        color: #fff;
+        color: #ffe9b0;
         -webkit-text-stroke: 2px #5a3a12;
         text-shadow: 0 3px 0 #5a3a12;
         letter-spacing: 1px;
@@ -119,7 +118,7 @@
     <div id="boot">
       <!-- The one place a player actually reads the name: it paints before the bundle
            finishes loading. Keep it identical to the covers and the store title. -->
-      <div class="title">Hop in</div>
+      <div class="title">Hamster Feast</div>
       <div class="dots"><span></span><span></span><span></span></div>
     </div>
     <script type="module" src="/src/main.ts"></script>

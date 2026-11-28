@@ -40,7 +40,19 @@ const TARGET = (TARGETS as readonly string[]).includes(rawTarget) ? rawTarget : 
 if (rawTarget !== TARGET) console.warn(`[build] VITE_TARGET="${rawTarget}" không hợp lệ → dùng "web"`);
 console.log(`[build] target = ${TARGET}`);
 
-const EDITOR = root + "tools/level-editor.html";
+const EDITOR = root + "tools/level-editor.html"; // trang design cũ (level xe) → /editor-xe
+// Trang design level HAMSTER (2026-11-24): tranh chỉ xem, sửa hàng chờ khối → /editor.
+const CRUMB_EDITOR = root + "tools/crumb-editor.html";
+const CRUMB = root + "src/levels/crumb.json";
+// Bản sao mọi hàng chờ đã sửa tay ở /editor. scripts/build-crumb.mjs dựng lại crumb.json từ đầu sẽ
+// ĐÈ mất các sửa tay đó — file này giữ lại để bộ dựng (hoặc người) áp lại.
+const CRUMB_MANUAL = root + "src/levels/crumb-manual.json";
+// Chữ ký tranh (FNV-1a) — trang design gửi kèm; khác thì tranh đã bị dựng lại → từ chối ghi.
+function pxSig(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16);
+}
 
 // Dev-only bridge so tools/level-editor.html (opened at /editor) can save levels
 // straight into designed.json — no copy-paste. Inactive in production builds.
@@ -70,14 +82,58 @@ function levelEditorApi(): Plugin {
       }
     },
     configureServer(server) {
-      server.middlewares.use("/editor", (req, res, next) => {
+      const serveHtml = (file: string) => (req: any, res: any, next: any) => {
         if (req.method !== "GET") return next();
         try {
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.setHeader("Cache-Control", "no-store, must-revalidate"); // always serve the latest editor
-          res.end(readFileSync(EDITOR));
+          res.end(readFileSync(file));
         } catch {
           next();
+        }
+      };
+      server.middlewares.use("/editor-xe", serveHtml(EDITOR)); // trang cũ (level xe, designed.json)
+      server.middlewares.use("/editor", serveHtml(CRUMB_EDITOR)); // trang hamster (crumb.json)
+
+      // ---- level HAMSTER: đọc crumb.json, ghi lại CHỈ hàng chờ (chests/lanes/bays) của một level ----
+      server.middlewares.use("/api/crumb-save", async (req, res, next) => {
+        if (req.method !== "POST") return next();
+        try {
+          const { number, lanes, bays, chests, pxSig: sig } = JSON.parse(await readBody(req));
+          const n = String(parseInt(number, 10));
+          const data = JSON.parse(readFileSync(CRUMB, "utf8")); // đọc MỚI — bộ dựng có thể vừa ghi
+          const lv = data[n];
+          if (!lv) throw new Error(`crumb.json không có level ${n}`);
+          if (pxSig(lv.px) !== sig) throw new Error("tranh của level này vừa bị dựng lại — bấm “Nạp lại từ game” rồi sửa lại");
+          if (!Array.isArray(chests) || !chests.every((c: any) => Number.isInteger(c.color) && Number.isInteger(c.count) && c.count > 0))
+            throw new Error("chests không hợp lệ");
+          const clean = chests.map((c: any) => {
+            const o: Record<string, unknown> = { color: c.color, count: c.count };
+            if (c.buried) o.buried = true;
+            if (c.pairId != null) o.pairId = c.pairId;
+            if (Number.isInteger(c.lane) && c.lane >= 0) o.lane = c.lane; // cột sửa tay (Chest.lane; game + build-crumb đọc)
+            return o;
+          });
+          lv.chests = clean;
+          lv.lanes = Math.max(2, Math.min(6, parseInt(lanes, 10) || 4));
+          lv.bays = Math.max(3, Math.min(7, parseInt(bays, 10) || 5));
+          writeFileSync(CRUMB, JSON.stringify(data)); // cùng định dạng (1 dòng) với build-crumb.mjs
+          const man = existsSync(CRUMB_MANUAL) ? JSON.parse(readFileSync(CRUMB_MANUAL, "utf8")) : {};
+          man[n] = { pxSig: sig, lanes: lv.lanes, bays: lv.bays, chests: clean, savedAt: new Date().toISOString() };
+          writeFileSync(CRUMB_MANUAL, JSON.stringify(man, null, 1) + "\n");
+          send(res, 200, { ok: true, number: +n });
+        } catch (e) {
+          send(res, 400, { ok: false, error: String((e as Error).message ?? e) });
+        }
+      });
+      server.middlewares.use("/api/crumb", (req, res, next) => {
+        if (req.method !== "GET") return next();
+        try {
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(readFileSync(CRUMB));
+        } catch (e) {
+          send(res, 500, { ok: false, error: String(e) });
         }
       });
 

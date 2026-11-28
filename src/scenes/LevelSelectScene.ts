@@ -1,11 +1,12 @@
 import Phaser from "phaser";
 import { t as tr, tf as trf, getLang, setLang, langLocked } from "../game/i18n";
 import { getLives, msToNextHeart, formatCountdown, showHeartsModal, canEnterLevel } from "../game/lives";
-import { GAME_W, GAME_H, setPageBackground } from "./GameScene";
+import { GAME_W, GAME_H, setPageBackgroundImage, wipeProgress } from "./GameScene";
 import { levelDifficulty, LEVEL_COUNT } from "../game/level";
 import { Audio } from "../game/audio";
 import { platform } from "../platform";
 import { openPrivacyPolicy } from "../game/telemetry";
+import { preloadHamsterUI, themedCard, themedButton, themedToggle, dimmer, FONT, PAL } from "../game/hamsterUI";
 import {
   getProgress,
   isEventUnlocked,
@@ -24,6 +25,7 @@ import { dailyEnter, dailyDone, dailyNeverPlayed, dailyResetFromUrl, DAILY_UNLOC
 // (tap = chơi luôn, nút PLAY bên dưới vẫn giữ). Tier HARD/SUPER hiện tag ở ô + banner
 // cảnh báo khi vào level (GameScene.showTierBanner).
 export class LevelSelectScene extends Phaser.Scene {
+  private static allDoneShown = false; // thẻ "hết level" tự bật một lần mỗi phiên
   private gold = 0;
   private viewTop = 0;
   private heartTx?: Phaser.GameObjects.Text; // hearts held (top-bar pill)
@@ -35,19 +37,20 @@ export class LevelSelectScene extends Phaser.Scene {
   }
 
   preload() {
-    this.load.image("background", "art/background.png"); // shared theme background
-    this.load.image("background2", "art/background2.jpg"); // Home mới: xe + slime giữa rừng (user 2026-08-01)
-    this.load.image("avatar", "art/slime-3.png"); // a cute face for the profile chip
+    if (import.meta.env.DEV) this.load.image("background", "art/background.png"); // nền cũ, chỉ là dự phòng khi thiếu background2 (bg-home hamster luôn có) — bản build bỏ (2026-11-24)
+    preloadHamsterUI(this); // HAMSTER: ảnh menu theo theme (src/game/hamsterUI.ts)
+    this.load.image("background2", "art/hamster/ui/bg-home.jpg"); // HAMSTER (2026-11-22): hang chuột kệ bánh — ChatGPT vẽ // Home mới: xe + slime giữa rừng (user 2026-08-01)
+    this.load.image("avatar", "art/hamster/ui/mascot.png"); // a cute face for the profile chip
     this.load.image("star-icon", "art/star.png"); // xu sao — icon vàng thống nhất (user 2026-08-01)
     this.load.image("heart-icon", "art/heart.png?v=1"); // trái tim (lives) — art thật thay emoji ❤
     // Start-nav mascot. Placeholder for now → swap to the real cute-slime art when ready.
-    this.load.image("start-slime", "art/slime-3.png");
+    this.load.image("start-slime", "art/hamster/ui/mascot.png");
     // Nav icons (user 2026-08-02): nút Shop & Cup đã cắt-viền tròn, thay emoji 🛒/🏆.
-    this.load.image("daily-icon", "art/daily-challenge.png");
-    this.load.image("nav-shop", "art/nav-shop.png");
-    this.load.image("nav-trophy", "art/nav-trophy.png");
+    this.load.image("daily-icon", "art/hamster/ui/daily.png");
+    this.load.image("nav-shop", "art/hamster/ui/nav-shop.png");
+    this.load.image("nav-trophy", "art/hamster/ui/nav-trophy.png");
     // Lucky Clover event: booster sprites for the reward previews (clover drawn/emoji).
-    for (const b of ["add", "hand", "refresh", "magnet"]) this.load.image(`booster-${b}`, `art/booster-${b}.png`);
+    for (const b of ["add", "hand", "refresh", "magnet"]) this.load.image(`booster-${b}`, `art/hamster/ui/booster-${b}.png`);
   }
 
   create() {
@@ -56,7 +59,7 @@ export class LevelSelectScene extends Phaser.Scene {
     this.cameras.main.centerOn(GAME_W / 2, GAME_H / 2);
     // Home keeps the leafy green in the letterbox / safe-area bands, matching the forest
     // art (the play screen swaps it for the checkerboard tone — see GameScene.create).
-    setPageBackground(0xbfe3a0);
+    setPageBackgroundImage("art/hamster/ui/bg-desktop.jpg", 0xe0a764); // HAMSTER: một ảnh lớn kéo ra hai bên trên desktop
 
     dailyResetFromUrl(); // ?daily=reset — Home cũng phải xử lý, đây mới là màn đầu thường gặp
     this.gold = this.readInt("pf_gold", 0);
@@ -80,8 +83,11 @@ export class LevelSelectScene extends Phaser.Scene {
     // Huy hiệu Thử Thách chỉ hiện SAU KHI qua L20 (user 2026-08-15) — mở khoá dần, và giữ
     // khúc đầu game gọn cho người mới. `progress` là level cao nhất đã mở, nên "qua L20" là
     // progress >= 21 = DAILY_UNLOCK_LEVEL (thanh "sắp mở khoá" ở màn thắng đọc chung số này).
-    if (progress >= DAILY_UNLOCK_LEVEL) this.buildDailyBadge(showEvent);
+    // ẨN (user 2026-11-24: "ẩn phần daily challenge ngoài màn hình Home") — thử thách hằng ngày
+    // chơi bàn XE cũ (L9001-9010), lạc chỗ trong game hamster. Bật lại: đổi DAILY_ON thành true.
+    if (LevelSelectScene.DAILY_ON && progress >= DAILY_UNLOCK_LEVEL) this.buildDailyBadge(showEvent);
   }
+  static readonly DAILY_ON = false;
 
   // ---- Daily Challenge: huy hiệu nổi ở mép phải -------------------------------------------
   // Đặt LỆCH HẲN sang mép phải và cao hơn thanh nav: giữa màn là Ô LEVEL (chạm để chơi tiếp),
@@ -174,10 +180,12 @@ export class LevelSelectScene extends Phaser.Scene {
   // "LEVEL N", tap = chơi luôn) + tag 🔥HARD/💀SUPER khi level hiện tại thuộc tier đó.
   private buildStage(current: number) {
     const D = 40;
-    const d = levelDifficulty(current);
+    // ĐÃ THẮNG L100 (pf_current = 101): ô level thành "HẾT LEVEL", bấm vào hiện thẻ báo đang cập nhật level.
+    const allDone = this.readInt("pf_current", this.readInt("pf_progress", 1)) > LEVEL_COUNT;
+    const d = allDone ? "normal" : levelDifficulty(current);
     const px = GAME_W / 2;
     const py = GAME_H * 0.755; // ngay dưới gầm xe trong ảnh nền
-    const label = `LEVEL ${current}`;
+    const label = allDone ? tr("allDoneTile") : `LEVEL ${current}`;
     const t = this.add
       .text(px, py, label, {
         fontFamily: '"Lilita One", "Arial Black", Arial, sans-serif',
@@ -225,9 +233,27 @@ export class LevelSelectScene extends Phaser.Scene {
       .setDepth(D + 3)
       .setInteractive({ useHandCursor: true });
     hit.on("pointerdown", () => {
+      if (allDone) { this.tweens.add({ targets: t, scale: 0.9, duration: 90, yoyo: true, onComplete: () => this.showAllDone() }); return; }
       if (!this.canPlay()) return;
       this.tweens.add({ targets: t, scale: 0.9, duration: 90, yoyo: true, onComplete: () => this.scene.start("game", { level: current }) });
     });
+    if (allDone && !LevelSelectScene.allDoneShown) {
+      LevelSelectScene.allDoneShown = true;
+      this.time.delayedCall(450, () => this.showAllDone());
+    }
+  }
+
+  /** Thẻ "hết level, đang cập nhật" (theme hamster) — sau khi thắng L100. */
+  private showAllDone() {
+    const D = 900;
+    const dim = dimmer(this, GAME_W, GAME_H, D);
+    const close = () => { dim.destroy(); card.destroy(); };
+    const card = themedCard(this, { cx: GAME_W / 2, cy: GAME_H / 2, w: 384, h: 340, depth: D + 1, title: tr("allDoneTitle"), titleSize: 26, onClose: close });
+    card.root.add(this.add.text(0, -36, "🎉", { fontSize: "46px" }).setOrigin(0.5, 1));
+    card.root.add(this.add.text(0, 20, tr("allDoneBody"), {
+      fontFamily: FONT, fontSize: "21px", color: PAL.ink, align: "center", wordWrap: { width: 310 }, lineSpacing: 4,
+    }).setOrigin(0.5, 0.5));
+    themedButton(this, card.root, { x: 0, y: card.bottom - 50, w: 210, h: 60, label: tr("gotIt"), onTap: close });
   }
 
 
@@ -262,6 +288,15 @@ export class LevelSelectScene extends Phaser.Scene {
     // Put "＋" back as the 7th argument once a shop exists.
     this.goldTx = this.statPill(334, y, 158, 0xf9c22e, "", String(this.gold), "", "#8a5a10", 0xc98a10, 17, true);
 
+    // HAMSTER (user 2026-11-24: "design cả menu lại cho đẹp với hợp với theme hơn"): nút bánh răng
+    // mật ong ChatGPT vẽ — cùng nút với trong màn chơi.
+    if (this.textures.exists("ui-gear")) {
+      const g = this.add.image(GAME_W - 34, y, "ui-gear").setDepth(D).setInteractive({ useHandCursor: true });
+      g.setScale(48 / Math.max(g.width, g.height));
+      const s0 = g.scale;
+      g.on("pointerdown", () => { this.tweens.add({ targets: g, scale: s0 * 0.88, duration: 80, yoyo: true }); this.openSettings(); });
+      return;
+    }
     const s = this.add
       .circle(GAME_W - 34, y, 22, 0xe23b3b, 1) // đỏ như gear trong game (user 2026-08-02)
       .setStrokeStyle(3, 0xffffff, 0.95)
@@ -319,7 +354,49 @@ export class LevelSelectScene extends Phaser.Scene {
   }
 
   // ---- Settings popup -------------------------------------------------
+  /**
+   * MENU CÀI ĐẶT Ở HOME, cùng bộ với menu trong màn (user 2026-11-24: "design cả menu lại cho đẹp
+   * với hợp với theme hơn"): âm thanh · chính sách riêng tư · chơi lại từ đầu (bấm 2 lần).
+   */
+  private openHamsterSettings() {
+    const D = 400;
+    const plain = (t: string) => t.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+    const rowH = 54, gap = 14, n = 3;
+    const w = Math.min(GAME_W - 48, 360), h = 120 + n * rowH + (n - 1) * gap;
+    const dim = dimmer(this, GAME_W, GAME_H, D, 0.55);
+    const kill = () => { dim.destroy(); card.destroy(); };
+    const card = themedCard(this, { cx: GAME_W / 2, cy: GAME_H / 2, w, h, depth: D + 1, title: tr("selSettings"), onClose: kill });
+    dim.on("pointerdown", kill);
+    const bw = w - 64;
+    let y = card.top + 54 + rowH / 2;
+    themedToggle(this, card.root, {
+      x: 0, y, w: bw, h: rowH, label: plain(tr("sfx")), iconOn: "ui-sound", iconOff: "ui-sound-off",
+      get: () => Audio.isSfxOn, set: (v) => { Audio.unlock(); Audio.setSfx(v); },
+    });
+    y += rowH + gap;
+    themedButton(this, card.root, {
+      x: 0, y, w: bw, h: rowH, label: plain(tr("privacyBtn")), style: "cream", icon: "ui-privacy", fontSize: 20,
+      onTap: () => openPrivacyPolicy(),
+    });
+    y += rowH + gap;
+    let armed = false;
+    const rb = themedButton(this, card.root, {
+      x: 0, y, w: bw, h: rowH, label: plain(tr("resetBtn")), style: "red", icon: "ui-restart", fontSize: 19,
+      onTap: () => {
+        if (!armed) {
+          armed = true;
+          rb.setLabel(plain(tr("resetConfirm")));
+          this.time.delayedCall(2600, () => { if (rb.root.active) { armed = false; rb.setLabel(plain(tr("resetBtn"))); } });
+          return;
+        }
+        wipeProgress();
+        this.scene.start("game", { level: 1 });
+      },
+    });
+  }
+
   private openSettings() {
+    if (this.textures.exists("ui-plank")) { this.openHamsterSettings(); return; }
     const D = 400;
     const pw = 320;
     // The language row spans 82px (18 gap + label + the two 40px buttons). Drop that height
@@ -327,7 +404,7 @@ export class LevelSelectScene extends Phaser.Scene {
     // Title, one Sound pill (y0+70..y0+116), CLOSE at y0+ph-26. Was 412 when the menu also
     // carried selection mode, jump-to-level and the language switcher — restore that number
     // along with the commented-out blocks below.
-    const ph = 244; // tieu de + Sound + Privacy + CLOSE
+    const ph = 292; // tieu de + Sound + Privacy + Choi lai tu dau + CLOSE (2026-11-22: +48 cho hang reset)
     const x0 = GAME_W / 2 - pw / 2;
     const y0 = GAME_H / 2 - ph / 2;
     const progress = Math.max(1, this.readInt("pf_progress", 1));
@@ -413,6 +490,39 @@ export class LevelSelectScene extends Phaser.Scene {
         .setDepth(D + 4)
         .setInteractive({ useHandCursor: true });
       hit.on("pointerdown", () => openPrivacyPolicy());
+      objs.push(g, label, hit);
+    }
+
+    // Chơi lại từ đầu (user 2026-11-22). Bấm HAI lần để xác nhận — một cú chạm nhầm không được
+    // xoá cả chặng đường.
+    {
+      const bw = pw - 44, bh = 40, bx = x0 + 22, by = y0 + 172;
+      const g = this.add.graphics().setDepth(D + 2);
+      g.fillStyle(0xf0b8a0, 1);
+      g.fillRoundedRect(bx, by, bw, bh, 12);
+      g.lineStyle(3, 0xc0704a, 1);
+      g.strokeRoundedRect(bx, by, bw, bh, 12);
+      const label = this.add
+        .text(GAME_W / 2, by + bh / 2, tr("resetBtn"), {
+          fontFamily: "Arial, sans-serif", fontStyle: "bold", fontSize: "14px", color: "#7a2e12",
+        })
+        .setOrigin(0.5)
+        .setDepth(D + 3);
+      const hit = this.add
+        .rectangle(bx + bw / 2, by + bh / 2, bw, bh, 0xffffff, 0.001)
+        .setDepth(D + 4)
+        .setInteractive({ useHandCursor: true });
+      let armed = false;
+      hit.on("pointerdown", () => {
+        if (!armed) {
+          armed = true;
+          label.setText(tr("resetConfirm"));
+          this.time.delayedCall(2600, () => { if (label.active) { armed = false; label.setText(tr("resetBtn")); } });
+          return;
+        }
+        wipeProgress();
+        this.scene.start("game", { level: 1 });
+      });
       objs.push(g, label, hit);
     }
 
@@ -611,8 +721,9 @@ export class LevelSelectScene extends Phaser.Scene {
     g.lineStyle(2.5, 0x4a2f16, 1); g.strokeRoundedRect(px, py, w, pph, 20); // viền gỗ sẫm
     // Pill VÀNG (icon rỗng) → dùng ảnh XU SAO thay đĩa vẽ tay (user 2026-08-01)
     const heartImg = icon === "❤" && this.textures.exists("heart-icon");
-    if (!icon && this.textures.exists("star-icon")) {
-      const st = this.add.image(x - w / 2 + 17, y, "star-icon").setDepth(D + 1);
+    if (!icon && (this.textures.exists("ui-coin") || this.textures.exists("star-icon"))) {
+      // HAMSTER (2026-11-24): đồng xu mặt hamster — cùng đồng xu ở pop-up thua / quà đăng nhập.
+      const st = this.add.image(x - w / 2 + 17, y, this.textures.exists("ui-coin") ? "ui-coin" : "star-icon").setDepth(D + 1);
       st.setScale((iconR * 2.15) / Math.max(st.width, st.height));
     } else if (heartImg) {
       const ht = this.add.image(x - w / 2 + 17, y, "heart-icon").setDepth(D + 1);
@@ -666,10 +777,13 @@ export class LevelSelectScene extends Phaser.Scene {
     const h = 74;
     const y = GAME_H - h / 2;
     const bar = this.add.graphics().setDepth(D);
-    bar.fillStyle(0x0e2c1c, 1);
+    // HAMSTER (2026-11-24, "hợp với theme hơn"): thanh GỖ nâu viền socola thay dải xanh lá cũ.
+    bar.fillStyle(0x5a3418, 1);
     bar.fillRect(0, GAME_H - h, GAME_W, h);
-    bar.lineStyle(2, 0x2f9f5a, 1);
-    bar.lineBetween(0, GAME_H - h, GAME_W, GAME_H - h);
+    bar.fillStyle(0xb06a2c, 1);
+    bar.fillRect(0, GAME_H - h + 4, GAME_W, h - 4);
+    bar.fillStyle(0xd08a3c, 1);
+    bar.fillRect(0, GAME_H - h + 4, GAME_W, 8);
 
     // Icon-only nav (labels removed). The centre "Start" mascot sits on a raised
     // chip. Swap the emoji for the real icon art (nav-shop / nav-trophy) when ready.
@@ -682,10 +796,12 @@ export class LevelSelectScene extends Phaser.Scene {
     for (const [x, icon, active] of items) {
       if (active) {
         const chip = this.add.graphics().setDepth(D + 1);
-        chip.fillStyle(0x2f9f5a, 1);
-        chip.fillRoundedRect(x - 44, y - 40, 88, 70, 18);
-        chip.lineStyle(3, 0xbfeecf, 0.9);
-        chip.strokeRoundedRect(x - 44, y - 40, 88, 70, 18);
+        chip.fillStyle(0x5a3418, 1);
+        chip.fillRoundedRect(x - 44, y - 40, 88, 73, 18);
+        chip.fillStyle(0xf6a93b, 1);
+        chip.fillRoundedRect(x - 41, y - 37, 82, 64, 15);
+        chip.fillStyle(0xffe2a6, 0.6);
+        chip.fillRoundedRect(x - 34, y - 34, 68, 9, 4);
         this.add.image(x, y - 2, "start-slime").setDisplaySize(58, 58).setDepth(D + 2);
       } else {
         if (this.textures.exists(icon)) this.add.image(x, y, icon).setDisplaySize(50, 50).setDepth(D + 2);

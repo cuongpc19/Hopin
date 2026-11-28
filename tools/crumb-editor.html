@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hop In! — Thiết kế level (hamster)</title>
+<style>
+  /* Giao diện lấy từ trang design cũ (tools/level-editor.html — nay ở /editor-xe). */
+  :root {
+    --bg: #14141c; --panel: #1e1e2b; --panel-2: #262636; --line: #33334a;
+    --text: #e8e8f2; --muted: #9a9ab5; --accent: #ffd45e; --good: #18b58a; --bad: #e82817; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: 18px; -webkit-font-smoothing: antialiased; }
+  h1 { font-size: 18px; margin: 0 0 2px; letter-spacing: .3px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 12px; }
+  .sub { color: var(--muted); font-size: 12px; margin: 0 0 16px; }
+  .layout { display: grid; grid-template-columns: minmax(420px, 560px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row + .row { margin-top: 10px; }
+  label { font-size: 12px; color: var(--muted); }
+  input[type=number], select { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 5px 7px; font-size: 13px; }
+  input[type=number] { width: 58px; }
+  button { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); padding: 6px 11px; border-radius: 7px; font-size: 12px; cursor: pointer; transition: background .12s, border-color .12s; }
+  button:hover { background: #30304a; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #1a1a10; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.danger:hover { border-color: var(--bad); color: #ff8a7d; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .spacer { flex: 1; }
+  .levelbar { margin-bottom: 16px; padding: 12px 16px; border-color: var(--accent); border-left-width: 3px; }
+  .dirty { color: var(--accent); font-weight: 600; }
+
+  /* board (chỉ xem) */
+  .board-wrap { display: inline-block; background: #ead9b8; padding: 12px; border-radius: 14px; border: 4px solid #b58a55; }
+  #board { display: block; image-rendering: pixelated; cursor: crosshair; }
+  #hover { min-height: 18px; }
+
+  /* hàng chờ */
+  #queue { display: grid; gap: 8px; }
+  .ctile { aspect-ratio: 1; border-radius: 10px; cursor: grab; position: relative; display: grid; place-items: center;
+    border: 2px solid rgba(0,0,0,.28); box-shadow: inset 0 -5px 0 rgba(0,0,0,.18); transition: transform .06s; user-select: none; }
+  .ctile:hover { transform: translateY(-2px); }
+  .ctile:active { cursor: grabbing; }
+  .ctile.sel { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .ctile.drop-to { outline: 3px dashed var(--accent); outline-offset: 2px; }
+  .ctile .num { font-size: 22px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  .ctile .ord { position: absolute; top: 3px; left: 6px; font-size: 9px; color: rgba(255,255,255,.8); text-shadow: 0 1px 1px #000; }
+  .ctile.light .num { color: #2a2a3a; text-shadow: none; }
+  .ctile.light .ord { color: rgba(0,0,0,.55); text-shadow: none; }
+  .ctile .q { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 8px;
+    background: repeating-linear-gradient(45deg, rgba(60,60,80,.55) 0 7px, rgba(30,30,44,.55) 7px 14px);
+    font: 800 30px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 2px 3px rgba(0,0,0,.7); }
+  .ctile .q small { position: absolute; bottom: 4px; right: 6px; font-size: 13px; }
+  .ctile .link { position: absolute; top: 3px; right: 5px; font-size: 10px; font-weight: 700; background: #1a1a10; color: var(--accent);
+    border-radius: 5px; padding: 1px 4px; }
+  .ctile.peek { opacity: .85; }
+  .ctile.hide { opacity: .62; outline: 1px dashed #6a6a88; outline-offset: 2px; }
+  .ctile.hide.sel, .ctile.peek.sel { opacity: 1; }
+  #queue { column-gap: 8px; row-gap: 0; }
+  .qcell { display: flex; flex-direction: column; }
+  .gap { height: 10px; border-radius: 4px; margin: 1px 4px; }
+  #queue.dragging .gap { background: rgba(255,212,94,.10); }
+  .gap.drop-to { background: var(--accent) !important; height: 10px; }
+  .endzone { aspect-ratio: 1; border: 2px dashed #3d3d58; border-radius: 10px; display: grid; place-items: center;
+    font-size: 11px; color: #5d5d7a; user-select: none; }
+  #queue.dragging .endzone { border-color: #8a7a3a; color: var(--accent); }
+  .endzone.drop-to { border-color: var(--accent); background: rgba(255,212,94,.15); color: var(--accent); }
+  /* đang kéo: thanh sửa (dính đáy màn) mờ đi + cho thả xuyên qua, khỏi che ô "cuối cột" */
+  #queue.dragging ~ .chest-edit { opacity: .12; pointer-events: none; }
+  .play-divider { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+  .play-divider .ln { flex: 1; height: 0; border-top: 2px dashed #55556f; }
+  .play-divider .lbl { font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .chest-edit { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px;
+    position: sticky; bottom: 8px; z-index: 5; box-shadow: 0 6px 24px rgba(0,0,0,.55); } /* luôn thấy dù hàng chờ dài */
+  .swatches { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .sw { width: 26px; height: 26px; border-radius: 6px; cursor: pointer; border: 2px solid rgba(0,0,0,.3); position: relative; }
+  .sw.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+  .sw .idx { position: absolute; bottom: 0; right: 2px; font-size: 8px; color: rgba(255,255,255,.9); text-shadow: 0 1px 1px #000; }
+  .sw.unused { opacity: .35; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  .ok { color: var(--good); } .no { color: var(--bad); }
+  .pill { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; border: 1px solid rgba(0,0,0,.35); }
+  .status { font-size: 13px; margin-top: 10px; padding: 8px 10px; border-radius: 7px; }
+  .status.ok { background: rgba(24,181,138,.12); color: #4fe0b6; }
+  .status.no { background: rgba(232,40,23,.12); color: #ff8a7d; }
+  .status.info { background: rgba(255,212,94,.10); color: var(--accent); }
+  textarea { width: 100%; min-height: 110px; background: var(--bg); color: #b8ffcf; border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; resize: vertical; }
+  .bigstat { font-size: 26px; font-weight: 800; }
+  .stats { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 8px; }
+  .stats div { font-size: 11px; color: var(--muted); }
+  .stats b { display: block; font-size: 18px; color: var(--text); }
+</style>
+</head>
+<body>
+  <h1>Hop In! — Thiết kế level (hamster)</h1>
+  <p class="sub">Tranh lấy từ <code>src/levels/crumb.json</code> (do <code>scripts/build-crumb.mjs</code> dựng) — <b>chỉ xem, không sửa</b>. Trang này chỉ sửa <b>hàng chờ khối</b>: màu, số mẩu, khối “?”, khối nối, thứ tự, số cột, số ô chờ.</p>
+
+  <!-- ============ CHỌN LEVEL ============ -->
+  <div class="panel levelbar">
+    <div class="row">
+      <label>Level:</label>
+      <button id="prev" title="Level trước">◀</button>
+      <select id="pick"></select>
+      <button id="next" title="Level sau">▶</button>
+      <button id="save" class="primary">💾 Lưu vào game</button>
+      <button id="revert" title="Bỏ thay đổi, nạp lại bản đang có trong game">↺ Nạp lại từ game</button>
+      <button id="undo" title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
+      <button id="redo" title="Làm lại (Ctrl+Y)">↷</button>
+      <a id="play" href="/" target="_blank" style="color:var(--accent);font-size:12px">▶ mở game</a>
+      <div class="spacer"></div>
+      <span id="gameStatus" class="hint"></span>
+    </div>
+  </div>
+
+  <div class="layout">
+    <!-- ============ BOARD (chỉ xem) ============ -->
+    <div class="panel">
+      <h2>Tranh (chỉ xem)</h2>
+      <div class="board-wrap"><canvas id="board" width="500" height="500"></canvas></div>
+      <div class="row" style="margin-top:10px">
+        <label>Bóc tới lớp</label>
+        <input id="peel" type="range" min="0" max="0" value="0" style="flex:1" />
+        <span id="peelLbl" class="hint" style="margin:0;min-width:120px"></span>
+      </div>
+      <div class="row">
+        <label class="hint" style="margin:0"><input id="grid" type="checkbox" /> Hiện đường chia mẩu</label>
+        <label class="hint" style="margin:0"><input id="onlyCol" type="checkbox" /> Chỉ tô màu của khối đang chọn</label>
+      </div>
+      <div id="hover" class="hint"></div>
+      <p class="hint"><b>Lớp bóc</b>: lớp 1 = mọi mẩu lộ ra ngay từ đầu (chạm mép tranh hoặc kề chỗ trống thông ra ngoài); lớp 2 lộ ra khi ăn hết lớp 1… Kéo thanh trượt để xem tranh còn lại sau mỗi lớp — màu nào nằm sâu (lộ muộn) mà khối của nó ở hàng đầu thì khối đó sẽ ngồi chờ trong ô.</p>
+
+      <h2 style="margin-top:16px">Màu trên tranh ↔ ghế trên khối</h2>
+      <table id="validTable"></table>
+      <div id="status" class="status"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="balance" title="Màu nào lệch: cộng/trừ phần lệch vào khối cuối cùng của màu đó">⚖ Cân lại số cho khớp</button>
+      </div>
+    </div>
+
+    <!-- ============ HÀNG CHỜ ============ -->
+    <div class="panel">
+      <h2>Hàng chờ khối</h2>
+      <div class="row">
+        <label>Số cột</label>
+        <select id="lanes"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+        <label>Ô chờ</label>
+        <select id="bays"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select>
+        <button id="add">+ Thêm khối</button>
+        <div class="spacer"></div>
+        <span id="qInfo" class="hint" style="margin:0"></span>
+      </div>
+      <p class="hint"><b>Mỗi cột là một hàng chờ</b> (như trong game, người chơi lấy khối ở đầu cột). Lúc chơi thấy 2 khối đầu mỗi cột + nửa khối thứ 3. <b>Kéo thả:</b> thả <b>lên một khối</b> = đổi chỗ đúng 2 khối · thả vào <b>khe giữa 2 khối</b> = chèn vào đó · thả vào ô <b>＋ cuối cột</b> = xuống cuối cột. Click một khối để sửa. Phím: ↑↓←→ di chuyển, Delete xoá, Ctrl+Z hoàn tác.</p>
+      <div id="queue" style="margin-top:12px"></div>
+
+      <div id="chestEdit" class="chest-edit" style="display:none">
+        <div class="row">
+          <span id="ceLabel" class="hint" style="margin:0"></span>
+          <div class="spacer"></div>
+          <button id="ceUp" title="Đổi chỗ với khối phía trên trong cột (↑)">▲</button>
+          <button id="ceDown" title="Đổi chỗ với khối phía dưới trong cột (↓)">▼</button>
+          <button id="ceLeft" title="Đổi chỗ với khối cùng hàng ở cột bên trái (←); cột đó ngắn hơn thì xuống cuối cột đó">◀</button>
+          <button id="ceRight" title="Đổi chỗ với khối cùng hàng ở cột bên phải (→); cột đó ngắn hơn thì xuống cuối cột đó">▶</button>
+          <button id="ceDel" class="danger" title="Xoá (Delete)">Xoá ✕</button>
+        </div>
+        <div class="row">
+          <label>Số mẩu</label><input id="ceCount" type="number" min="1" max="400" />
+          <label class="hint" style="margin:0"><input id="ceBuried" type="checkbox" /> Ẩn màu “?” (lật mặt khi lên đầu cột)</label>
+        </div>
+        <div class="row">
+          <button id="ceSplit" title="Tách khối thành 2 khối cùng màu (chia đôi số mẩu), khối mới đứng ngay sau">✂ Chia đôi</button>
+          <button id="ceMerge" title="Gộp khối CÙNG MÀU gần nhất phía sau vào khối này">⊕ Gộp khối cùng màu phía sau</button>
+          <button id="ceLink" title="Nối với khối BÊN PHẢI (cùng hàng) thành nhóm: ra cùng lúc, cần đủ ô chờ. Tối đa 4 khối/nhóm.">🔗 Nối bên phải</button>
+          <button id="ceLinkDown" title="Nối với khối NGAY DƯỚI (cùng cột) — nhóm chồng dọc, ra cùng lúc khi lên đầu cột.">🔗 Nối bên dưới</button>
+          <button id="ceUnlink" title="Tách khối này khỏi nhóm nối">⛓ Tách khỏi nhóm</button>
+        </div>
+        <div class="swatches" id="ceColors"></div>
+      </div>
+
+      <h2 style="margin-top:18px">Độ khó — bot của bộ dựng</h2>
+      <div class="row">
+        <label>Số ván</label>
+        <select id="nMeasure">
+          <option value="10">nhanh (10 → 90 + 30 ván)</option>
+          <option value="50" selected>chuẩn như build-crumb (50 → 450 + 150 ván)</option>
+        </select>
+        <button id="measure" class="primary">▶ Đo</button>
+        <span id="mProg" class="hint" style="margin:0"></span>
+      </div>
+      <div class="stats" id="mOut"></div>
+      <p class="hint">Cùng mô phỏng và cùng hạt ngẫu nhiên với <code>scripts/build-crumb.mjs</code> (thước = trung bình mô hình <i>tức thời</i> và <i>có thời gian</i>, 3 trình độ người chơi). Chỉ là <b>thang tương đối</b>: dùng để so hàng chờ này với hàng chờ khác của cùng tranh, chưa phải winrate người thật.</p>
+    </div>
+  </div>
+
+  <!-- ============ XUẤT / NHẬP ============ -->
+  <div class="panel" style="margin-top:16px;">
+    <h2>Xuất / Nhập hàng chờ (JSON)</h2>
+    <textarea id="output" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:10px;">
+      <button id="copy" class="primary">Copy</button>
+      <button id="importBtn">Nhập từ ô này</button>
+      <span class="hint" style="margin:0">Chỉ gồm <code>lanes</code>, <code>bays</code>, <code>chests</code> — dán hàng chờ của level này sang level khác cùng tranh, hoặc gửi cho người khác xem.</span>
+    </div>
+  </div>
+
+<script type="module">
+// Phép chia mẩu DÙNG CHUNG với game (src/game/crumb.ts) và bộ dựng (scripts/build-crumb.mjs).
+import { buildPieces } from "/src/game/patches.js";
+
+// ---- Bảng màu = src/game/palette.ts (COLORS) ----
+const COLORS = [
+  ["#fe4038", "đỏ"], ["#fe8f28", "cam"], ["#fed734", "vàng"], ["#37cb5c", "xanh lá"], ["#2ac0cc", "xanh ngọc"],
+  ["#408afa", "xanh dương"], ["#9756fd", "tím"], ["#fd55a5", "hồng"], ["#ffffff", "trắng"], ["#cbcbcb", "xám nhạt"],
+  ["#4a4a4a", "xám đậm"], ["#985828", "nâu"], ["#262630", "đen"], ["#3050a0", "xanh dương đậm"], ["#e0b888", "be"],
+  ["#98d0f0", "xanh da trời"], ["#208038", "xanh lá đậm"], ["#f8c0c8", "hồng phấn"], ["#902030", "đỏ đô"],
+].map(([hex, name]) => ({ hex, name }));
+const hexOf = (c) => (COLORS[c] ? COLORS[c].hex : "#888");
+const isLight = (c) => { const h = hexOf(c).slice(1); const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16); return 0.299 * r + 0.587 * g + 0.114 * b > 170; };
+const $ = (id) => document.getElementById(id);
+
+// ---- Chữ ký tranh (FNV-1a) — server so lại trước khi ghi, để không lưu hàng chờ lên một tranh đã bị dựng lại ----
+function pxSig(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); }
+
+// ================= STATE =================
+// HÀNG CHỜ = CÁC CỘT (user 2026-11-24): mỗi cột là một hàng chờ riêng, như game. Kéo thả vào khe giữa
+// hai khối = chèn vào cột đó; thả xuống đáy cột = nằm cuối cột; chia đôi = hai nửa chồng trong cùng cột.
+// Lưu ra crumb.json: nếu các cột vẫn xếp được theo kiểu cũ (khối i → cột i % số-cột) thì ghi y kiểu cũ;
+// lệch thì mỗi khối mang thêm `lane` (cột, đếm từ 0).
+let ALL = {};            // toàn bộ crumb.json
+let num = 1;             // level đang sửa
+let L = null;            // { w, h, block, pxStr, px:Int16Array, pieces, pid, layer:Int16Array (theo mẩu), nLayers, fresh }
+let cols = [];           // cols[c] = [{ color, count, buried?, pairId? }, …] — phần tử 0 = đầu cột
+let lanes = 3, bays = 5;
+let saved = "";          // trạng thái lúc nạp/lưu — để biết đã sửa chưa
+let sel = null;          // { c, r } khối đang chọn
+let drag = null;         // { c, r } khối đang kéo
+let history = [], future = [];
+
+const cur = () => (sel && cols[sel.c] && cols[sel.c][sel.r]) || null;
+const allChests = () => cols.flat();
+const snapshot = () => JSON.stringify({ lanes, bays, cols });
+function pushHistory() { history.push(snapshot()); if (history.length > 200) history.shift(); future = []; }
+function restore(s) { const o = JSON.parse(s); lanes = o.lanes; bays = o.bays; cols = o.cols; if (!cur()) sel = null; renderAll(); }
+function edit(fn) { pushHistory(); fn(); renderAll(); }
+
+// ---- dữ liệu ↔ cột ----
+function toCols(chests, n) {
+  const out = Array.from({ length: n }, () => []);
+  const laned = chests.some((c) => c.lane != null);
+  chests.forEach((c, i) => { const { lane, ...rest } = c; out[((laned ? lane ?? 0 : i) % n + n) % n].push(rest); });
+  return out;
+}
+// Ghi được theo kiểu cũ khi độ dài cột không tăng từ trái sang phải và chênh nhau ≤ 1.
+function rowMajorOK(cs) {
+  const len = cs.map((c) => c.length), mx = Math.max(0, ...len);
+  return len.every((l, i) => l >= mx - 1 && (i === 0 || l <= len[i - 1]));
+}
+function toChests(cs) {
+  const laned = !rowMajorOK(cs), mx = Math.max(0, ...cs.map((c) => c.length)), out = [];
+  for (let r = 0; r < mx; r++) for (let c = 0; c < cs.length; c++) {
+    const x = cs[c][r]; if (!x) continue;
+    const o = { ...x }; delete o.lane; if (laned) o.lane = c;
+    out.push(o);
+  }
+  return out;
+}
+// đọc theo thứ tự hàng (trái→phải, trên→dưới) — dùng cho "phía sau", chia lại khi đổi số cột
+function readingOrder() { const out = [], mx = Math.max(0, ...cols.map((c) => c.length)); for (let r = 0; r < mx; r++) for (let c = 0; c < cols.length; c++) if (cols[c][r]) out.push({ c, r, ch: cols[c][r] }); return out; }
+
+// ================= TẢI LEVEL =================
+async function fetchAll() { const r = await fetch("/api/crumb", { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
+
+function prepLevel(n) {
+  const r = ALL[n];
+  const w = r.w, h = r.h, px = new Int16Array(w * h);
+  for (let i = 0; i < px.length; i++) { const ch = r.px.charCodeAt(i); px[i] = ch === 46 ? -1 : ch - 97; }
+  const { pieces, pid } = buildPieces(px, w, h, r.block);
+  const fresh = makeWorld(px, w, h, pieces, pid);
+  // lớp bóc của từng mẩu (như peel() trong build-crumb)
+  const layer = new Int16Array(pieces.length).fill(-1);
+  const wd = fresh();
+  let k = 0;
+  while (wd.left > 0 && k < 999) {
+    const now = wd.exposedList();
+    if (!now.length) break;
+    for (const p of now) layer[p] = k;
+    for (const p of now) wd.commitExposed(p);
+    k++;
+  }
+  return { w, h, block: r.block, pxStr: r.px, px, pieces, pid, layer, nLayers: k, fresh };
+}
+
+async function loadLevel(n, refetch) {
+  if (isDirty() && !confirm(`Level ${num} có thay đổi CHƯA LƯU. Bỏ thay đổi và chuyển?`)) { $("pick").value = String(num); return; }
+  if (refetch) ALL = await fetchAll();
+  if (!ALL[n]) return;
+  num = n;
+  $("pick").value = String(n);
+  L = prepLevel(n);
+  const r = ALL[n];
+  lanes = r.lanes ?? 4; bays = r.bays ?? 5;
+  cols = toCols(r.chests.map((c) => ({ ...c })), lanes);
+  saved = snapshot(); history = []; future = []; sel = null;
+  $("peel").max = String(L.nLayers); $("peel").value = "0";
+  $("mOut").innerHTML = ""; $("mProg").textContent = "";
+  $("play").href = `/?level=${n}`;
+  setStatus(`Đang sửa Level ${n} (${L.pieces.length} mẩu, ${L.nLayers} lớp bóc).`);
+  renderAll();
+}
+const isDirty = () => L && snapshot() !== saved;
+
+// ================= VẼ TRANH =================
+function drawBoard() {
+  const cv = $("board"), S = 5, ctx = cv.getContext("2d");
+  cv.width = L.w * S; cv.height = L.h * S;
+  ctx.fillStyle = "#f3e8d2"; ctx.fillRect(0, 0, cv.width, cv.height);
+  const k = +$("peel").value;
+  const only = $("onlyCol").checked && cur() ? cur().color : null;
+  for (let i = 0; i < L.px.length; i++) {
+    const c = L.px[i]; if (c < 0) continue;
+    const p = L.pid[i]; if (p >= 0 && L.layer[p] < k) continue;
+    ctx.fillStyle = only == null || c === only ? hexOf(c) : "rgba(120,110,100,.25)";
+    ctx.fillRect((i % L.w) * S, ((i / L.w) | 0) * S, S, S);
+  }
+  if ($("grid").checked) {
+    ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 1; ctx.beginPath();
+    for (let i = 0; i < L.px.length; i++) {
+      const p = L.pid[i]; if (p < 0 || L.layer[p] < k) continue;
+      const x = i % L.w, y = (i / L.w) | 0;
+      if (x < L.w - 1 && L.pid[i + 1] !== p) { ctx.moveTo((x + 1) * S + .5, y * S); ctx.lineTo((x + 1) * S + .5, (y + 1) * S); }
+      if (y < L.h - 1 && L.pid[i + L.w] !== p) { ctx.moveTo(x * S, (y + 1) * S + .5); ctx.lineTo((x + 1) * S, (y + 1) * S + .5); }
+    }
+    ctx.stroke();
+  }
+  const left = L.layer.reduce((a, v) => a + (v >= k ? 1 : 0), 0);
+  $("peelLbl").textContent = k === 0 ? "nguyên tranh" : `bỏ ${k} lớp đầu · còn ${left} mẩu`;
+}
+$("board").addEventListener("mousemove", (e) => {
+  const r = e.target.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * L.w), y = Math.floor((e.clientY - r.top) / r.height * L.h);
+  const i = y * L.w + x, c = L.px[i], p = L.pid[i];
+  $("hover").textContent = c >= 0 && p >= 0 ? `(${x},${y}) màu ${c} ${COLORS[c]?.name ?? ""} · mẩu #${p} · lộ ở lớp ${L.layer[p] + 1}` : `(${x},${y}) trống`;
+});
+$("board").addEventListener("mouseleave", () => ($("hover").textContent = ""));
+["peel", "grid", "onlyCol"].forEach((id) => $(id).addEventListener("input", drawBoard));
+
+// ================= KIỂM TRA MÀU ↔ GHẾ =================
+function colorStats() {
+  const pieces = new Map(), first = new Map();
+  L.pieces.forEach((P, k) => { pieces.set(P.color, (pieces.get(P.color) || 0) + 1); const ly = L.layer[k]; if (!first.has(P.color) || ly < first.get(P.color)) first.set(P.color, ly); });
+  const seats = new Map(), nBlocks = new Map(), firstRow = new Map();
+  cols.forEach((col) => col.forEach((c, r) => {
+    seats.set(c.color, (seats.get(c.color) || 0) + c.count); nBlocks.set(c.color, (nBlocks.get(c.color) || 0) + 1);
+    if (!firstRow.has(c.color) || r < firstRow.get(c.color)) firstRow.set(c.color, r);
+  }));
+  return { pieces, first, seats, nBlocks, firstRow };
+}
+function renderValidation() {
+  const { pieces, first, seats, nBlocks, firstRow } = colorStats();
+  const all = [...new Set([...pieces.keys(), ...seats.keys()])].sort((a, b) => (first.get(a) ?? 99) - (first.get(b) ?? 99) || a - b);
+  let ok = true, total = 0;
+  let html = "<tr><th>Màu</th><th title='Số mẩu màu này trên tranh'>Mẩu</th><th title='Tổng số trên các khối màu này'>Ghế</th><th></th><th title='Lớp bóc đầu tiên màu này lộ ra'>Lộ từ lớp</th><th>Khối</th><th title='Khối gần đầu cột nhất của màu này đứng ở vị trí mấy trong cột'>Khối đầu ở hàng</th></tr>";
+  for (const c of all) {
+    const k = pieces.get(c) || 0, s = seats.get(c) || 0; total += k;
+    const good = k === s; if (!good) ok = false;
+    html += `<tr><td><span class="pill" style="background:${hexOf(c)}"></span>${c} ${COLORS[c]?.name ?? ""}</td><td>${k}</td><td>${s}</td>
+      <td class="${good ? "ok" : "no"}">${good ? "✓" : (s > k ? "thừa " + (s - k) : "thiếu " + (k - s))}</td>
+      <td>${first.has(c) ? first.get(c) + 1 : "—"}</td><td>${nBlocks.get(c) || 0}</td><td>${firstRow.has(c) ? firstRow.get(c) + 1 : "—"}</td></tr>`;
+  }
+  $("validTable").innerHTML = html;
+  const problems = groupProblems();
+  const st = $("status"), ch = allChests();
+  if (!ok) { st.className = "status no"; st.textContent = "✗ Số mẩu và số ghế lệch nhau ở màu đánh dấu đỏ — game sẽ kẹt hoặc thừa khối. Bấm “Cân lại số” hoặc sửa tay."; }
+  else if (problems.length) { st.className = "status no"; st.textContent = "✗ " + problems.join(" · "); }
+  else { st.className = "status ok"; st.textContent = `✓ Khớp — ${total} mẩu, ${ch.length} khối, ${new Set(ch.filter((c) => c.pairId != null).map((c) => c.pairId)).size} nhóm nối, ${ch.filter((c) => c.buried).length} khối “?”.`; }
+  return ok && !problems.length;
+}
+// Nhóm nối: ≤ 4 khối, ≤ số ô chờ; và luật game (GameScene.launchFromInventory): một khối của nhóm ra được
+// khi phía trước nó trong CỘT chỉ có khối cùng nhóm → hai khối cùng nhóm trong MỘT CỘT mà có khối lạ chen
+// giữa thì kẹt vĩnh viễn (khối lạ không lên đầu cột được nữa). Cạnh nhau hay chồng dọc đều được.
+function groupProblems() {
+  const out = [], seen = new Map();
+  cols.forEach((col, c) => col.forEach((x, r) => { if (x.pairId == null) return; if (!seen.has(x.pairId)) seen.set(x.pairId, []); seen.get(x.pairId).push({ c, r }); }));
+  const name = (ps) => ps.map((p) => `cột ${p.c + 1}·${p.r + 1}`).join(", ");
+  for (const ps of seen.values()) {
+    if (ps.length < 2) out.push(`nhóm nối chỉ còn 1 khối (${name(ps)})`);
+    if (ps.length > 4) out.push(`nhóm nối ${ps.length} khối (tối đa 4)`);
+    if (ps.length > bays) out.push(`nhóm nối ${ps.length} khối > ${bays} ô chờ`);
+    const byCol = new Map();
+    for (const p of ps) { if (!byCol.has(p.c)) byCol.set(p.c, []); byCol.get(p.c).push(p.r); }
+    for (const [c, rows] of byCol) { rows.sort((a, b) => a - b); if (rows[rows.length - 1] - rows[0] !== rows.length - 1) out.push(`nhóm nối ${name(ps)}: cột ${c + 1} có khối lạ chen giữa → kẹt vĩnh viễn`); }
+  }
+  return out;
+}
+const shortestCol = () => cols.reduce((b, col, c) => (col.length < cols[b].length ? c : b), 0);
+$("balance").onclick = () => edit(() => {
+  const { pieces, seats } = colorStats();
+  for (const [c, k] of pieces) {
+    let d = k - (seats.get(c) || 0); if (!d) continue;
+    const mine = readingOrder().filter((p) => p.ch.color === c).map((p) => p.ch);
+    if (!mine.length) { cols[shortestCol()].push({ color: c, count: d }); continue; }
+    if (d > 0) { mine[mine.length - 1].count += d; continue; }
+    for (const x of mine.sort((a, b) => b.count - a.count)) { const cut = Math.min(-d, x.count - 1); x.count -= cut; d += cut; if (!d) break; }
+  }
+  cols = cols.map((col) => col.filter((x) => pieces.has(x.color))); // màu không còn trên tranh → bỏ khối
+  if (!cur()) sel = null;
+});
+
+// ================= HÀNG CHỜ =================
+function pairLabels() {
+  const ids = [...new Set(allChests().filter((c) => c.pairId != null).map((c) => c.pairId))];
+  return new Map(ids.map((id, k) => [id, String.fromCharCode(65 + (k % 26))]));
+}
+// lấy khối ở (c,r) ra khỏi cột (cột dồn lên) — trả về khối
+function takeOut(c, r) { return cols[c].splice(r, 1)[0]; }
+function moveTo(src, tc, tr) { // chèn khối src vào cột tc tại vị trí tr (tr = độ dài cột → cuối cột)
+  const x = takeOut(src.c, src.r);
+  if (src.c === tc && src.r < tr) tr--;          // cùng cột, lấy ra phía trên → vị trí đích dịch lên 1
+  tr = Math.max(0, Math.min(tr, cols[tc].length));
+  cols[tc].splice(tr, 0, x); sel = { c: tc, r: tr };
+}
+function swapAt(a, b) { const t = cols[a.c][a.r]; cols[a.c][a.r] = cols[b.c][b.r]; cols[b.c][b.r] = t; sel = { c: b.c, r: b.r }; }
+
+function dropZone(el, onDrop) {
+  el.addEventListener("dragover", (e) => { if (drag) { e.preventDefault(); el.classList.add("drop-to"); } });
+  el.addEventListener("dragleave", () => el.classList.remove("drop-to"));
+  el.addEventListener("drop", (e) => { e.preventDefault(); el.classList.remove("drop-to"); if (!drag) return; const d = drag; drag = null; onDrop(d); });
+}
+function renderQueue() {
+  const q = $("queue");
+  q.style.gridTemplateColumns = `repeat(${lanes}, minmax(54px, 86px))`;
+  q.classList.toggle("dragging", !!drag);
+  q.innerHTML = "";
+  const labels = pairLabels();
+  const rows = Math.max(0, ...cols.map((c) => c.length)) + 1; // +1 hàng cho ô "cuối cột"
+  for (let r = 0; r < rows; r++) {
+    if (r === 2 || r === 3) {
+      const d = document.createElement("div"); d.className = "play-divider";
+      d.innerHTML = `<div class="ln"></div><div class="lbl">${r === 2 ? "▼ hàng 3: người chơi chỉ thấy NỬA khối (vẫn đọc được màu)" : "▼ từ đây trở xuống: bị che lúc chơi"}</div><div class="ln"></div>`;
+      q.appendChild(d);
+    }
+    for (let c = 0; c < lanes; c++) {
+      const col = cols[c], cell = document.createElement("div");
+      cell.className = "qcell";
+      if (r < col.length) {
+        const ch = col[r];
+        // khe phía TRÊN khối: thả vào đây = CHÈN vào cột này ngay trước khối
+        const gap = document.createElement("div"); gap.className = "gap"; gap.title = `Thả vào đây để chèn vào cột ${c + 1}, trước khối thứ ${r + 1}`;
+        dropZone(gap, (d) => edit(() => moveTo(d, c, r)));
+        const t = document.createElement("div");
+        const isSel = sel && sel.c === c && sel.r === r;
+        t.className = "ctile" + (isSel ? " sel" : "") + (r === 2 ? " peek" : r > 2 ? " hide" : "") + (isLight(ch.color) ? " light" : "");
+        t.style.background = hexOf(ch.color);
+        if (ch.pairId != null) t.style.boxShadow = "inset 0 -5px 0 rgba(0,0,0,.18), 0 0 0 3px #ffd45e";
+        t.innerHTML = `<span class="ord">${r + 1}</span>` + (ch.buried ? "" : `<span class="num">${ch.count}</span>`) +
+          (ch.buried ? `<div class="q">?<small>${ch.count}</small></div>` : "") +
+          (ch.pairId != null ? `<span class="link">🔗${labels.get(ch.pairId)}</span>` : "");
+        t.title = `cột ${c + 1}, thứ ${r + 1} trong cột · màu ${ch.color} ${COLORS[ch.color]?.name ?? ""} · ${ch.count} mẩu` + (ch.buried ? " · ẩn “?”" : "") + (ch.pairId != null ? ` · nhóm nối ${labels.get(ch.pairId)}` : "");
+        t.onclick = () => { sel = isSel ? null : { c, r }; renderQueue(); renderEditBar(); drawBoard(); };
+        t.draggable = true;
+        t.addEventListener("dragstart", (e) => { drag = { c, r }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); t.style.opacity = ".4"; q.classList.add("dragging"); });
+        t.addEventListener("dragend", () => { drag = null; t.style.opacity = ""; q.classList.remove("dragging"); document.querySelectorAll(".drop-to").forEach((x) => x.classList.remove("drop-to")); });
+        // thả LÊN khối = ĐỔI CHỖ đúng 2 khối (user 2026-11-24: "các ô khác cũng chuyển động là sai")
+        dropZone(t, (d) => { if (d.c === c && d.r === r) return; edit(() => swapAt(d, { c, r })); });
+        cell.append(gap, t);
+      } else if (r === col.length) {
+        // ô "cuối cột": thả vào đây = nằm CUỐI cột này
+        const gap = document.createElement("div"); gap.className = "gap";
+        const end = document.createElement("div"); end.className = "endzone"; end.textContent = "＋ cuối cột";
+        end.title = `Thả vào đây để đưa khối xuống cuối cột ${c + 1}`;
+        dropZone(end, (d) => edit(() => moveTo(d, c, cols[c].length)));
+        cell.append(gap, end);
+      }
+      q.appendChild(cell);
+    }
+  }
+  const n = allChests().length;
+  $("qInfo").textContent = `${n} khối · ${lanes} cột (${cols.map((c) => c.length).join("/")}) · ${bays} ô chờ` + (rowMajorOK(cols) ? "" : " · cột lệch → lưu kèm “lane”");
+}
+function renderEditBar() {
+  const bar = $("chestEdit"), ch = cur();
+  if (!ch) { bar.style.display = "none"; return; }
+  bar.style.display = "block";
+  const { c, r } = sel;
+  $("ceLabel").textContent = `Khối — cột ${c + 1}, thứ ${r + 1} trong cột`;
+  $("ceCount").value = ch.count;
+  $("ceBuried").checked = !!ch.buried;
+  $("ceUnlink").disabled = ch.pairId == null;
+  $("ceLink").disabled = !(cols[c + 1] && cols[c + 1][r]);
+  $("ceLinkDown").disabled = !cols[c][r + 1];
+  $("ceUp").disabled = r === 0; $("ceDown").disabled = r >= cols[c].length - 1;
+  $("ceLeft").disabled = c === 0; $("ceRight").disabled = c >= lanes - 1;
+  const onBoard = new Set(L.pieces.map((p) => p.color));
+  const sw = $("ceColors"); sw.innerHTML = "";
+  COLORS.forEach((col, i) => {
+    const d = document.createElement("div");
+    d.className = "sw" + (i === ch.color ? " sel" : "") + (onBoard.has(i) ? "" : " unused");
+    d.style.background = col.hex; d.innerHTML = `<span class="idx">${i}</span>`;
+    d.title = `${i} — ${col.name}` + (onBoard.has(i) ? "" : " (không có trên tranh)");
+    d.onclick = () => edit(() => { cur().color = i; });
+    sw.appendChild(d);
+  });
+}
+$("ceCount").onchange = (e) => edit(() => { cur().count = Math.max(1, +e.target.value | 0); });
+$("ceBuried").onchange = (e) => edit(() => { if (e.target.checked) cur().buried = true; else delete cur().buried; });
+// ▲▼: đổi chỗ với khối trên/dưới trong cột · ◀▶: đổi chỗ với khối cùng hàng ở cột bên cạnh (cột đó ngắn hơn → xuống cuối cột đó)
+function step(dc, dr) {
+  if (!cur()) return;
+  const { c, r } = sel, tc = c + dc, tr = r + dr;
+  if (tc < 0 || tc >= lanes || tr < 0) return;
+  if (dc === 0) { if (tr >= cols[c].length) return; edit(() => swapAt({ c, r }, { c, r: tr })); return; }
+  edit(() => { if (cols[tc][tr]) swapAt({ c, r }, { c: tc, r: tr }); else moveTo({ c, r }, tc, cols[tc].length); });
+}
+$("ceUp").onclick = () => step(0, -1); $("ceDown").onclick = () => step(0, 1);
+$("ceLeft").onclick = () => step(-1, 0); $("ceRight").onclick = () => step(1, 0);
+$("ceDel").onclick = () => { if (!cur()) return; edit(() => { takeOut(sel.c, sel.r); cleanGroups(); sel = cols[sel.c].length ? { c: sel.c, r: Math.min(sel.r, cols[sel.c].length - 1) } : null; }); };
+// CHIA ĐÔI: nửa thứ hai nằm NGAY DƯỚI trong cùng cột (user 2026-11-24)
+$("ceSplit").onclick = () => edit(() => {
+  const x = cur(); if (!x || x.count < 2) return;
+  const a = Math.ceil(x.count / 2), b = x.count - a;
+  x.count = a; const nx = { color: x.color, count: b }; if (x.buried) nx.buried = true;
+  cols[sel.c].splice(sel.r + 1, 0, nx);
+});
+// GỘP: khối cùng màu gần nhất phía dưới trong CÙNG CỘT; không có thì khối cùng màu kế tiếp theo thứ tự đọc
+$("ceMerge").onclick = () => {
+  const x = cur(); if (!x) return;
+  const { c, r } = sel;
+  let pos = null;
+  const k = cols[c].findIndex((y, i) => i > r && y.color === x.color);
+  if (k >= 0) pos = { c, r: k };
+  else { const ro = readingOrder(), me = ro.findIndex((p) => p.c === c && p.r === r); const nx = ro.find((p, i) => i > me && p.ch.color === x.color); if (nx) pos = { c: nx.c, r: nx.r }; }
+  if (!pos) return alert("Phía sau không còn khối nào cùng màu.");
+  edit(() => { x.count += cols[pos.c][pos.r].count; takeOut(pos.c, pos.r); cleanGroups(); if (pos.c === c && pos.r < r) sel = { c, r: r - 1 }; });
+};
+$("ceLink").onclick = () => sel && linkWith({ c: sel.c + 1, r: sel.r });
+$("ceLinkDown").onclick = () => sel && linkWith({ c: sel.c, r: sel.r + 1 });
+function linkWith(p) {
+  const a = cur(), b = cols[p.c] && cols[p.c][p.r]; if (!a || !b) return;
+  const members = new Set([a, b]); // gộp cả nhóm cũ của a và của b
+  for (const x of allChests()) if ((a.pairId != null && x.pairId === a.pairId) || (b.pairId != null && x.pairId === b.pairId)) members.add(x);
+  if (members.size > 4) return alert("Một nhóm nối tối đa 4 khối.");
+  edit(() => { const id = a.pairId ?? b.pairId ?? nextPairId(); for (const x of members) x.pairId = id; });
+}
+$("ceUnlink").onclick = () => edit(() => { delete cur().pairId; cleanGroups(); });
+function nextPairId() { return allChests().reduce((m, c) => (c.pairId != null && c.pairId > m ? c.pairId : m), 0) + 1; }
+function cleanGroups() { // nhóm chỉ còn 1 khối thì bỏ nhãn nối
+  const cnt = new Map(); allChests().forEach((c) => c.pairId != null && cnt.set(c.pairId, (cnt.get(c.pairId) || 0) + 1));
+  allChests().forEach((c) => { if (c.pairId != null && cnt.get(c.pairId) < 2) delete c.pairId; });
+}
+// THÊM: ngay dưới khối đang chọn (cùng cột); chưa chọn thì cuối cột ngắn nhất
+$("add").onclick = () => edit(() => {
+  const color = cur() ? cur().color : (L.pieces[0]?.color ?? 0);
+  if (cur()) { cols[sel.c].splice(sel.r + 1, 0, { color, count: 10 }); sel = { c: sel.c, r: sel.r + 1 }; }
+  else { const c = shortestCol(); cols[c].push({ color, count: 10 }); sel = { c, r: cols[c].length - 1 }; }
+});
+// ĐỔI SỐ CỘT: chia lại theo thứ tự đọc (khối i → cột i % số-cột mới)
+$("lanes").onchange = (e) => edit(() => {
+  const flat = readingOrder().map((p) => p.ch);
+  lanes = +e.target.value; cols = toCols(flat, lanes); sel = null;
+});
+$("bays").onchange = (e) => edit(() => { bays = +e.target.value; });
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+  const k = e.key;
+  if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
+  else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+  else if (cur() && k === "ArrowLeft") { e.preventDefault(); step(-1, 0); }
+  else if (cur() && k === "ArrowRight") { e.preventDefault(); step(1, 0); }
+  else if (cur() && k === "ArrowUp") { e.preventDefault(); step(0, -1); }
+  else if (cur() && k === "ArrowDown") { e.preventDefault(); step(0, 1); }
+  else if (cur() && (k === "Delete" || k === "Backspace")) { e.preventDefault(); $("ceDel").click(); }
+});
+function doUndo() { if (!history.length) return; future.push(snapshot()); restore(history.pop()); }
+function doRedo() { if (!future.length) return; history.push(snapshot()); restore(future.pop()); }
+$("undo").onclick = doUndo; $("redo").onclick = doRedo;
+
+// ================= XUẤT / NHẬP =================
+function renderOutput() { $("output").value = `{"lanes":${lanes},"bays":${bays},"chests":[\n` + toChests(cols).map((c) => " " + JSON.stringify(c)).join(",\n") + "\n]}"; }
+$("copy").onclick = () => { navigator.clipboard.writeText($("output").value); const b = $("copy"), t = b.textContent; b.textContent = "Đã copy ✓"; setTimeout(() => (b.textContent = t), 1200); };
+$("importBtn").onclick = () => {
+  try {
+    const o = JSON.parse($("output").value);
+    const arr = Array.isArray(o) ? o : o.chests;
+    if (!Array.isArray(arr) || !arr.every((c) => Number.isInteger(c.color) && c.count > 0)) throw 0;
+    edit(() => {
+      if (o.lanes) lanes = o.lanes; if (o.bays) bays = o.bays;
+      cols = toCols(arr.map((c) => { const x = { color: c.color, count: c.count | 0 }; if (c.buried) x.buried = true; if (c.pairId != null) x.pairId = c.pairId; if (c.lane != null) x.lane = c.lane; return x; }), lanes);
+      sel = null;
+    });
+  } catch { alert("JSON không hợp lệ — cần { lanes, bays, chests:[{color,count,buried?,pairId?,lane?}] }."); }
+};
+
+// ================= LƯU =================
+function setStatus(t) { $("gameStatus").innerHTML = t; }
+$("save").onclick = async () => {
+  if (!renderValidation() && !confirm("Hàng chờ đang LỖI (lệch số mẩu/ghế hoặc nhóm nối sai). Vẫn lưu vào game?")) return;
+  const chests = toChests(cols);
+  try {
+    const r = await fetch("/api/crumb-save", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number: num, lanes, bays, chests, pxSig: pxSig(L.pxStr) }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "lỗi không rõ");
+    ALL[num] = { ...ALL[num], lanes, bays, chests: JSON.parse(JSON.stringify(chests)) };
+    saved = snapshot();
+    setStatus(`✓ Đã lưu Level ${num} vào game (${new Date().toLocaleTimeString()})${chests.some((c) => c.lane != null) ? " · có “lane” (cột lệch)" : ""}. Tab game đang mở sẽ tự tải lại.`);
+    renderAll();
+  } catch (e) { alert("Lưu lỗi: " + e.message); }
+};
+$("revert").onclick = async () => {
+  if (isDirty() && !confirm(`Bỏ mọi thay đổi chưa lưu của Level ${num}?`)) return;
+  saved = snapshot(); // đã xác nhận → loadLevel không hỏi lại
+  await loadLevel(num, true);
+};
+$("pick").onchange = (e) => loadLevel(+e.target.value, true);
+$("prev").onclick = () => { const ks = levelNums(), i = ks.indexOf(num); if (i > 0) loadLevel(ks[i - 1], true); };
+$("next").onclick = () => { const ks = levelNums(), i = ks.indexOf(num); if (i >= 0 && i < ks.length - 1) loadLevel(ks[i + 1], true); };
+const levelNums = () => Object.keys(ALL).map(Number).filter((n) => n >= 1).sort((a, b) => a - b);
+window.addEventListener("beforeunload", (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+function renderAll() {
+  $("lanes").value = String(lanes); $("bays").value = String(bays);
+  renderQueue(); renderEditBar(); renderValidation(); renderOutput(); drawBoard();
+  const d = isDirty();
+  $("save").textContent = d ? "💾 Lưu vào game *" : "💾 Lưu vào game";
+  $("undo").disabled = !history.length; $("redo").disabled = !future.length;
+  document.title = (d ? "* " : "") + `L${num} — Thiết kế level (hamster)`;
+}
+
+// ================= BOT (chép nguyên từ scripts/build-crumb.mjs) =================
+// makeWorld / play / playTimed / measure / measureTimed — giữ đúng thuật toán + hạt để con số khớp
+// với bộ dựng. Khác duy nhất: kích thước tranh W×H và LANES/BAYS truyền vào thay vì biến toàn cục.
+function makeWorld(px, W, H, pieces, pid) {
+  const N = W * H, P = pieces.length;
+  const nb = Array.from({ length: P }, () => new Set());
+  for (let i = 0; i < N; i++) { const a = pid[i]; if (a < 0) continue; const x = i % W; for (const q of [x < W - 1 ? i + 1 : -1, i + W < N ? i + W : -1]) { if (q < 0) continue; const b = pid[q]; if (b >= 0 && b !== a) { nb[a].add(b); nb[b].add(a); } } }
+  const cy = pieces.map((P0) => P0.pix.reduce((a, p) => a + ((p / W) | 0), 0) / P0.pix.length);
+  const cx = pieces.map((P0) => P0.pix.reduce((a, p) => a + (p % W), 0) / P0.pix.length);
+  const cost = pieces.map((_, k) => (Math.min(cx[k], cy[k], W - cx[k], H - cy[k]) + 0.5 * (H - cy[k])) / 4.7);
+  return function fresh() {
+    const empty = new Uint8Array(N), open = new Uint8Array(N), alive = new Uint8Array(P).fill(1);
+    for (let i = 0; i < N; i++) empty[i] = px[i] < 0 ? 1 : 0;
+    const exposed = new Map();
+    const isExp = new Uint8Array(P);
+    const markExp = (k) => { if (!alive[k] || isExp[k]) return; isExp[k] = 1; const c = pieces[k].color; if (!exposed.has(c)) exposed.set(c, new Set()); exposed.get(c).add(k); };
+    const touch = (p) => { const x = p % W, y = (p / W) | 0; for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y > 0 ? p - W : -1, y < H - 1 ? p + W : -1]) if (q >= 0 && pid[q] >= 0) markExp(pid[q]); };
+    const flood = (seeds) => { const st = seeds.slice(); while (st.length) { const p = st.pop(); if (open[p] || !empty[p]) continue; open[p] = 1; touch(p); const x = p % W, y = (p / W) | 0; if (x > 0) st.push(p - 1); if (x < W - 1) st.push(p + 1); if (y > 0) st.push(p - W); if (y < H - 1) st.push(p + W); } };
+    const border = [];
+    for (let x = 0; x < W; x++) border.push(x, (H - 1) * W + x);
+    for (let y = 0; y < H; y++) border.push(y * W, y * W + W - 1);
+    for (const p of border) if (pid[p] >= 0) markExp(pid[p]);
+    flood(border);
+    let left = P;
+    const api = {
+      exposedCount: (c) => exposed.get(c)?.size ?? 0,
+      take(c) { const k = this.reserve(c); if (k < 0) return false; this.commit(k); return true; },
+      reserve(c) {
+        const s = exposed.get(c); if (!s || !s.size) return -1;
+        let k = -1, bs = Infinity, bc = Infinity;
+        for (const j of s) { let g = 0; for (const t of nb[j]) if (alive[t] && !isExp[t]) g++; const sc = cost[j] - 3 * g; if (sc < bs || (sc === bs && cost[j] < bc)) { bs = sc; bc = cost[j]; k = j; } }
+        s.delete(k); return k;
+      },
+      commit(k) {
+        alive[k] = 0; left--;
+        for (const p of pieces[k].pix) empty[p] = 1;
+        flood(pieces[k].pix.filter((p) => { const x = p % W, y = (p / W) | 0; return x === 0 || y === 0 || x === W - 1 || y === H - 1 || open[p - 1] || open[p + 1] || open[p - W] || open[p + W]; }));
+      },
+      // cho trang này: danh sách mẩu đang lộ (mọi màu) và gỡ một mẩu đang lộ — để tính lớp bóc
+      exposedList() { const out = []; for (const s of exposed.values()) for (const k of s) out.push(k); return out; },
+      commitExposed(k) { const s = exposed.get(pieces[k].color); if (s) s.delete(k); this.commit(k); },
+      get left() { return left; },
+    };
+    return api;
+  };
+}
+function play(fresh, chests, tau, rng, LANES, BAYS) {
+  const w = fresh(), total = w.left;
+  const cols = Array.from({ length: LANES }, () => []);
+  chests.forEach((c, i) => cols[(c.lane ?? i) % LANES].push({ ...c, i })); // lane: cột sửa tay (như build-crumb)
+  let slots = [];
+  for (let guard = 0; guard < 5000; guard++) {
+    let moved = true;
+    while (moved) { moved = false; for (const s of slots) while (s.count > 0 && w.take(s.color)) { s.count--; moved = true; } }
+    const doneGroup = (s) => s.count <= 0 && (s.pairId == null || slots.every((o) => o.pairId !== s.pairId || o.count <= 0));
+    slots = slots.filter((s) => !doneGroup(s));
+    if (w.left === 0) return { win: true, at: 1 };
+    const free = BAYS - slots.length, moves = [], seen = new Set();
+    for (let ci = 0; ci < LANES; ci++) {
+      const head = cols[ci][0];
+      if (!head || seen.has(head.i)) continue;
+      let group = [head];
+      if (head.pairId != null) {
+        group = [];
+        for (let cj = 0; cj < LANES; cj++) for (let r = 0; r < cols[cj].length; r++) if (cols[cj][r].pairId === head.pairId) group.push(cols[cj][r]);
+        const ok = group.every((g) => { const col = cols.find((c) => c.includes(g)); const r = col.indexOf(g); return col.slice(0, r).every((x) => group.includes(x)); });
+        if (!ok) continue;
+      }
+      group.forEach((g) => seen.add(g.i));
+      if (group.length > free) continue;
+      const score = group.reduce((a, g) => a + Math.min(g.count, w.exposedCount(g.color)) / g.count, 0) / group.length;
+      moves.push({ group, score });
+    }
+    if (!moves.length) return { win: false, at: 1 - w.left / total };
+    let pick;
+    if (tau <= 0) pick = moves.reduce((a, b) => (b.score > a.score ? b : a));
+    else { const ws = moves.map((m) => Math.exp(m.score / tau)), sum = ws.reduce((a, b) => a + b, 0); let r = rng() * sum; pick = moves[moves.length - 1]; for (let j = 0; j < moves.length; j++) { r -= ws[j]; if (r <= 0) { pick = moves[j]; break; } } }
+    for (const g of pick.group) { const col = cols.find((c) => c.includes(g)); col.splice(col.indexOf(g), 1); slots.push(g); }
+  }
+  return { win: false, at: 0 };
+}
+const TRAVEL = 7, DECIDE = 3;
+function playTimed(fresh, chests, tau, rng, LANES, BAYS) {
+  const w = fresh(), total = w.left;
+  const cols = Array.from({ length: LANES }, () => []);
+  chests.forEach((c, i) => cols[(c.lane ?? i) % LANES].push({ ...c, sent: 0, i }));
+  let slots = [];
+  const due = [];
+  for (let t = 0; t < 20000; t++) {
+    while (due.length && due[0][0] <= t) w.commit(due.shift()[1]);
+    for (const b of slots) if (b.sent < b.count) { const k = w.reserve(b.color); if (k >= 0) { b.sent++; due.push([t + TRAVEL, k]); } }
+    const doneGroup = (b) => b.sent >= b.count && (b.pairId == null || slots.every((o) => o.pairId !== b.pairId || o.sent >= o.count));
+    slots = slots.filter((b) => !doneGroup(b));
+    if (w.left === 0) return { win: true, at: 1 };
+    if (t % DECIDE !== 0) continue;
+    const free = BAYS - slots.length, moves = [], seen = new Set();
+    for (let ci = 0; ci < LANES; ci++) {
+      const head = cols[ci][0];
+      if (!head || seen.has(head.i)) continue;
+      let group = [head];
+      if (head.pairId != null) {
+        group = []; for (const col of cols) for (const g of col) if (g.pairId === head.pairId) group.push(g);
+        const ok = group.every((g) => { const col = cols.find((c) => c.includes(g)); return col.slice(0, col.indexOf(g)).every((x) => group.includes(x)); });
+        if (!ok) continue;
+      }
+      group.forEach((g) => seen.add(g.i));
+      if (group.length > free) continue;
+      moves.push({ group, score: group.reduce((a, g) => a + Math.min(g.count, w.exposedCount(g.color)) / g.count, 0) / group.length });
+    }
+    const busy = due.length > 0 || slots.some((b) => b.sent < b.count && w.exposedCount(b.color) > 0);
+    if (!moves.length) { if (!busy) return { win: false, at: 1 - w.left / total }; continue; }
+    const bestScore = Math.max(...moves.map((m) => m.score));
+    if (bestScore <= 0 && busy && rng() > tau * 1.2) continue;
+    let pick;
+    if (tau <= 0) pick = moves.reduce((a, b) => (b.score > a.score ? b : a));
+    else { const ws = moves.map((m) => Math.exp(m.score / tau)), sum = ws.reduce((a, b) => a + b, 0); let r = rng() * sum; pick = moves[moves.length - 1]; for (let j = 0; j < moves.length; j++) { r -= ws[j]; if (r <= 0) { pick = moves[j]; break; } } }
+    for (const g of pick.group) { const col = cols.find((c) => c.includes(g)); col.splice(col.indexOf(g), 1); slots.push(g); }
+  }
+  return { win: false, at: 0 };
+}
+const SKILLS = [0.08, 0.25, 0.6]; // giỏi · khá · chơi tuỳ hứng
+const tick = () => new Promise((r) => setTimeout(r, 0));
+// measure (×3 ván mỗi trình độ) + measureTimed — y như build-crumb (hạt = số level × 4243), chạy từng đợt để trang không đơ
+async function measureBoth(n, seedBase, onProg) {
+  const fresh = L.fresh, cs = toChests(cols);
+  let s = seedBase >>> 0; const rng = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  let wins = 0, games = 0; const at = []; const totalGames = SKILLS.length * n * 3 + SKILLS.length * n;
+  for (const tau of SKILLS) for (let i = 0; i < n * 3; i++) {
+    const r = play(fresh, cs, tau, rng, lanes, bays); games++; if (r.win) wins++; else at.push(r.at);
+    if (games % 15 === 0) { onProg(games, totalGames); await tick(); }
+  }
+  at.sort((a, b) => a - b);
+  const inst = { win: Math.round((wins / games) * 100), lossAt: at.length ? Math.round(at[at.length >> 1] * 100) : null };
+  let s2 = seedBase >>> 0; const rng2 = () => ((s2 = (Math.imul(s2, 1664525) + 1013904223) >>> 0) / 4294967296);
+  let w2 = 0, g2 = 0;
+  for (const tau of SKILLS) for (let i = 0; i < n; i++) {
+    g2++; if (playTimed(fresh, cs, tau, rng2, lanes, bays).win) w2++;
+    if (g2 % 5 === 0) { onProg(games + g2, totalGames); await tick(); }
+  }
+  return { inst, timed: Math.round((w2 / g2) * 100) };
+}
+$("measure").onclick = async () => {
+  if (!renderValidation() && !confirm("Hàng chờ đang lệch số / nhóm sai — kết quả đo sẽ không có nghĩa. Vẫn đo?")) return;
+  const b = $("measure"); b.disabled = true;
+  const n = +$("nMeasure").value, t0 = performance.now(), forLevel = num;
+  try {
+    const r = await measureBoth(n, num * 4243, (g, tot) => ($("mProg").textContent = `${g}/${tot} ván…`));
+    if (forLevel !== num) return;
+    const avg = Math.round((r.inst.win + r.timed) / 2);
+    $("mOut").innerHTML = `<div>Thước TB (như build-crumb)<b class="bigstat">${avg}%</b></div>
+      <div>Mô hình tức thời<b>${r.inst.win}%</b></div><div>Mô hình có thời gian<b>${r.timed}%</b></div>
+      <div>Ván thua dừng ở (trung vị)<b>${r.inst.lossAt == null ? "—" : r.inst.lossAt + "% tranh"}</b></div>`;
+    $("mProg").textContent = `xong trong ${((performance.now() - t0) / 1000).toFixed(1)} s` + (isDirty() ? " · đo trên bản ĐANG SỬA (chưa lưu)" : "");
+  } finally { b.disabled = false; }
+};
+
+// ================= KHỞI ĐỘNG =================
+(async () => {
+  try { ALL = await fetchAll(); }
+  catch (e) { document.body.insertAdjacentHTML("afterbegin", `<div class="status no">Không đọc được /api/crumb (${e.message}). Mở trang này qua <code>npm run dev</code> → <code>/editor</code>.</div>`); return; }
+  // (không gắn nhãn "khó": crumb.json không ghi bậc khó, và đoán theo n % 5 đã sai — L4/L5 đổi chỗ 2026-11-24)
+  $("pick").innerHTML = levelNums().map((n) => `<option value="${n}">Level ${n}</option>`).join("");
+  const want = +(new URLSearchParams(location.search).get("level") || 1);
+  await loadLevel(ALL[want] ? want : levelNums()[0], false);
+})();
+</script>
+</body>
+</html>

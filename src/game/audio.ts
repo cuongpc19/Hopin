@@ -36,6 +36,16 @@ class GameAudio {
     // MASTER gain rather than per channel: with the master at zero there is no path for
     // setMusic/setSfx to bring the sound back, whatever the player taps.
     platform.onHostMuteChange(() => this.applyMasterGain());
+    // MỞ KHOÁ Ở LÚC NHẤC TAY (2026-11-24, user: "bản build t k nghe âm thanh"). Các cảnh chỉ gọi
+    // unlock() trong "pointerdown" — trên điện thoại đó là touchstart, KHÔNG được trình duyệt tính là
+    // thao tác người dùng, nên AudioContext tạo/resume ở đó cứ "suspended": Chrome Android chỉ có tiếng
+    // từ lần chạm THỨ HAI, Safari iPhone có thể không bao giờ. pointerup/touchend/click/keydown mới là
+    // sự kiện kích hoạt → nghe ở cấp window (capture) cho mọi cảnh, chạm đầu tiên là có tiếng.
+    if (typeof window !== "undefined") {
+      const kick = () => this.unlock();
+      for (const ev of ["pointerup", "touchend", "click", "keydown"])
+        window.addEventListener(ev, kick, { capture: true, passive: true });
+    }
   }
 
   /** Master level: silent while the host mutes us, normal otherwise. */
@@ -219,6 +229,39 @@ class GameAudio {
     const t = this.ctx.currentTime;
     const base = 640 * (0.93 + Math.random() * 0.16);
     this.glide(this.sfxGain, base, base * 1.7, t, 0.05, 0.16, "sine"); // short soft pop
+  }
+
+  // ---- HAMSTER (user 2026-11-22: "bỏ âm thanh pop pop, thay bằng âm thanh Hamster gặm bánh và trả
+  // bánh vào nhà"). Tổng hợp bằng code như mọi SFX khác (không file, không bản quyền).
+  //
+  // gnaw(): một nhát GẶM — tiếng "rộp" khô: chùm nhiễu ngắn lọc dải cao + một cú gõ nhỏ.
+  gnaw() {
+    if (!this.ctx || !this.sfxGain) return;
+    const ctx = this.ctx, t = ctx.currentTime, dur = 0.045;
+    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 2200 + Math.random() * 1400;
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.18, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(bp).connect(g).connect(this.sfxGain);
+    src.start(t);
+    src.stop(t + dur + 0.01);
+    this.voice(this.sfxGain, 900 + Math.random() * 300, t, 0.02, 0.05, "square");
+  }
+
+  // homeIn(): một chú hamster THẢ BÁNH VÀO NHÀ — "tóc" gỗ trầm + tiếng ríu nhỏ đi lên.
+  homeIn() {
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime, f = 260 * (0.95 + Math.random() * 0.1);
+    this.glide(this.sfxGain, f * 1.6, f, t, 0.07, 0.22, "sine"); // tóc
+    this.glide(this.sfxGain, 1100, 1700, t + 0.04, 0.06, 0.05, "triangle"); // ríu
   }
 
   // ---- SFX: xu bay vào ví (màn thắng) — bản HIỆN ĐẠI (user 2026-08-01, thay kiểu 2-nốt

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamster — xem trước animation</title>
+<style>
+  body { margin: 0; background: #f2e6d8; font-family: system-ui, sans-serif; color: #5a3a1a; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 18px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 4px 0; font-size: 14px; }
+  canvas { background: #fbf1df; border-radius: 14px; box-shadow: 0 2px 0 #d9b98f; display: block; }
+  label { font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Hamster — xem trước animation</h1>
+  <p>Trang tạm để duyệt nhân vật trước khi ghép vào game. Mỗi con mang MÀU của mẩu bánh nó đi nhặt.</p>
+
+  <h2>1. Đi bộ tại chỗ — 4 hướng (to gấp 3 và đúng cỡ trong game)</h2>
+  <canvas id="walk" width="900" height="260"></canvas>
+  <p><label>Tốc độ khung hình: <input id="fps" type="range" min="4" max="14" value="8"> <span id="fpsv">8</span> khung/giây</label></p>
+
+  <h2>2. Đủ 19 màu của game (đi xuống, mang mẩu bánh)</h2>
+  <canvas id="all" width="900" height="200"></canvas>
+
+  <h2>3. Đi theo hàng trên con đường vòng, ra vào nhà theo hàng lối</h2>
+  <p>Làn ngoài để đi, làn trong để về (đội mẩu bánh cùng màu trên đầu). Tốc độ đi giống trong game.</p>
+  <canvas id="loop" width="900" height="560"></canvas>
+</div>
+<script>
+const load = (src) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+// Bảng màu của game (src/game/palette.ts COLORS, id 0..18)
+const PAL = [0xfe4038, 0xfe8f28, 0xfed734, 0x37cb5c, 0x2ac0cc, 0x408afa, 0x9756fd, 0xfd55a5, 0xffffff, 0xcbcbcb,
+  0x4a4a4a, 0x985828, 0x262630, 0x3050a0, 0xe0b888, 0x98d0f0, 0x208038, 0xf8c0c8, 0x902030];
+const FR = 96;
+const dpr = window.devicePixelRatio || 1;
+function hi(c) { const w = c.width, h = c.height; c.width = w * dpr; c.height = h * dpr; c.style.width = w + "px"; c.style.height = h + "px"; const g = c.getContext("2d"); g.scale(dpr, dpr); return g; }
+
+// ĐỔI MÀU LÔNG (cùng thuật toán sẽ dùng trong game): điểm ảnh cam (hue 18-50°, đậm, không quá
+// tối) → màu đích, giữ độ sáng tương đối so với tông lông chính rgb(246,165,55). Viền nâu, mắt,
+// tai/chân hồng, bụng kem giữ nguyên. Băng đô xanh → trắng kem.
+function recolor(img, hex) {
+  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+  const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  const tr = hex >> 16, tg = (hex >> 8) & 255, tb = hex & 255, L0 = 174;
+  const cl = (v) => Math.max(0, Math.min(1, v));
+  for (let i = 0; i < p.length; i += 4) {
+    if (!p[i + 3]) continue;
+    const r = p[i], gg = p[i + 1], b = p[i + 2];
+    const L = 0.2126 * r + 0.7152 * gg + 0.0722 * b;
+    const kG = cl((gg - Math.max(r, b) - 40) / 110);
+    if (kG > 0) { const f = Math.min(1.05, L / 177); p[i] = r + (Math.min(255, 255 * f) - r) * kG; p[i + 1] = gg + (Math.min(255, 248 * f) - gg) * kG; p[i + 2] = b + (Math.min(255, 236 * f) - b) * kG; continue; }
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0;
+    let h = 0; if (mx !== mn) { if (mx === r) h = ((gg - b) / (mx - mn)) % 6; else if (mx === gg) h = (b - r) / (mx - mn) + 2; else h = (r - gg) / (mx - mn) + 4; h = (h * 60 + 360) % 360; }
+    const wh = h >= 18 && h <= 50 ? 1 : h >= 12 && h < 18 ? (h - 12) / 6 : h > 50 && h <= 58 ? (58 - h) / 8 : 0;
+    const w = wh * cl((s - 0.38) / 0.22) * cl((v - 0.28) / 0.12);
+    if (w <= 0) continue;
+    const f = L / L0;
+    p[i] = r + (Math.min(255, tr * f) - r) * w;
+    p[i + 1] = gg + (Math.min(255, tg * f) - gg) * w;
+    p[i + 2] = b + (Math.min(255, tb * f) - b) * w;
+  }
+  g.putImageData(d, 0, 0);
+  return c;
+}
+function tint(img, hex) { // nhân màu (giống Phaser setTint)
+  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const g = c.getContext("2d");
+  g.drawImage(img, 0, 0); g.globalCompositeOperation = "multiply"; g.fillStyle = "#" + hex.toString(16).padStart(6, "0"); g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "destination-in"; g.drawImage(img, 0, 0); return c;
+}
+
+(async () => {
+  const [src, house, crumbImg] = await Promise.all([load("art/hamster/ham-walk-src.png"), load("art/hamster/house.png"), load("art/hamster/crumb.png")]);
+  const sheets = PAL.map((c) => recolor(src, c));
+  const crumbs = PAL.map((c) => tint(crumbImg, c));
+  let fps = 8;
+  const fpsIn = document.getElementById("fps");
+  fpsIn.oninput = () => { fps = +fpsIn.value; document.getElementById("fpsv").textContent = fps; };
+
+  // x,y = chân; size = cạnh khung; dir 0 xuống, 1 lên, 2 phải, 3 trái
+  function drawHam(g, x, y, size, dir, frame, ci, carry) {
+    const row = dir === 3 ? 2 : dir, col = frame % 4;
+    g.save(); g.translate(x, y); if (dir === 3) g.scale(-1, 1);
+    g.drawImage(sheets[ci], col * FR, row * FR, FR, FR, -size / 2, -size * 0.92, size, size);
+    g.restore();
+    if (carry) { const s = size * 0.46, bob = (frame % 2) * size * 0.02; g.drawImage(crumbs[ci], x - s / 2, y - size * 0.76 - s * 0.86 + bob, s, s); } // đáy mẩu tựa lên đỉnh đầu (đầu ở 79% khung tính từ chân)
+  }
+
+  const gw = hi(document.getElementById("walk"));
+  const ga = hi(document.getElementById("all"));
+  const names = ["Đi xuống", "Đi lên", "Sang phải", "Sang trái"];
+  const demo = [0, 5, 3, 6];
+
+  const gl = hi(document.getElementById("loop"));
+  const W = 900, H = 560;
+  const ring = { l: 150, r: 750, t: 60, b: 470, rad: 50 }, laneOff = 11, roadW = 46;
+  function lanePts(out) {
+    const o = out ? laneOff : -laneOff, l = ring.l - o, r = ring.r + o, t = ring.t - o, b = ring.b + o, rad = ring.rad + o, cx = (ring.l + ring.r) / 2;
+    const P = [{ x: cx, y: b }];
+    const arc = (ccx, ccy, a0, a1) => { for (let s = 0; s <= 8; s++) { const a = a0 + (a1 - a0) * s / 8; P.push({ x: ccx + Math.cos(a) * rad, y: ccy + Math.sin(a) * rad }); } };
+    arc(r - rad, b - rad, Math.PI / 2, 0); arc(r - rad, t + rad, 0, -Math.PI / 2); arc(l + rad, t + rad, -Math.PI / 2, -Math.PI); arc(l + rad, b - rad, Math.PI, Math.PI / 2);
+    P.push({ x: cx, y: b });
+    if (!out) P.reverse();
+    const S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
+    return { P, S, len: S[S.length - 1] };
+  }
+  const OUT = lanePts(true), IN = lanePts(false);
+  function at(L, s) { s = ((s % L.len) + L.len) % L.len; let i = 1; while (L.S[i] < s) i++; const a = L.P[i - 1], b = L.P[i], f = (s - L.S[i - 1]) / (L.S[i] - L.S[i - 1] || 1); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, dx: b.x - a.x, dy: b.y - a.y }; }
+  const SPEED = 105 * 1.45, GAP = 34;
+  const outHams = Array.from({ length: 9 }, (_, i) => ({ s: -i * GAP, ci: [0, 5, 2, 3, 6, 7, 1, 4, 8][i] }));
+  const inHams = Array.from({ length: 9 }, (_, i) => ({ s: 60 + i * GAP * 1.3, ci: [5, 0, 3, 7, 2, 6, 11, 9, 1][i] }));
+
+  let last = performance.now(), t = 0;
+  function frame(now) {
+    const dt = Math.min(50, now - last) / 1000; last = now; t += dt;
+    const f = Math.floor(t * fps);
+    gw.clearRect(0, 0, 900, 260);
+    for (let d = 0; d < 4; d++) {
+      const x = 110 + d * 220;
+      gw.fillStyle = "#e9d6b8"; gw.beginPath(); gw.ellipse(x, 186, 70, 12, 0, 0, Math.PI * 2); gw.fill();
+      drawHam(gw, x, 186, 180, d, f, demo[d], d === 1 || d === 3);
+      drawHam(gw, x + 80, 236, 34, d, f, demo[d], d === 1 || d === 3);
+      gw.fillStyle = "#7a4a1e"; gw.font = "bold 14px system-ui"; gw.textAlign = "center"; gw.fillText(names[d], x, 20);
+    }
+    gw.fillStyle = "#9a7a5a"; gw.font = "12px system-ui"; gw.textAlign = "left"; gw.fillText("con nhỏ = đúng cỡ trong game", 650, 254);
+
+    ga.clearRect(0, 0, 900, 200);
+    for (let i = 0; i < PAL.length; i++) {
+      const x = 32 + (i % 10) * 88, y = i < 10 ? 90 : 186;
+      drawHam(ga, x, y, 70, 0, f + i, i, true);
+      ga.fillStyle = "#9a7a5a"; ga.font = "11px system-ui"; ga.textAlign = "center"; ga.fillText("id " + i, x + 28, y - 4);
+    }
+
+    gl.clearRect(0, 0, W, H);
+    gl.lineCap = "round"; gl.lineJoin = "round";
+    const road = (w, c) => { gl.strokeStyle = c; gl.lineWidth = w; gl.beginPath(); gl.roundRect(ring.l, ring.t, ring.r - ring.l, ring.b - ring.t, ring.rad); gl.stroke(); };
+    road(roadW + 8, "#c99a5f"); road(roadW, "#e8c99a");
+    gl.setLineDash([10, 12]); road(2, "#f7e6c7"); gl.setLineDash([]);
+    gl.fillStyle = "#262630"; gl.fillRect(ring.l + 40, ring.t + 40, ring.r - ring.l - 80, ring.b - ring.t - 90);
+    gl.fillStyle = "#fed734"; gl.font = "bold 18px system-ui"; gl.textAlign = "center"; gl.fillText("(tranh pixel nằm ở đây)", (ring.l + ring.r) / 2, (ring.t + ring.b) / 2);
+    const all = [];
+    for (const h of outHams) { h.s += SPEED * dt; if (h.s > OUT.len - 20) h.s -= OUT.len - 20; if (h.s < 0) continue; all.push({ p: at(OUT, h.s), h, carry: false }); }
+    for (const h of inHams) { h.s += SPEED * dt; if (h.s > IN.len) h.s -= IN.len; all.push({ p: at(IN, h.s), h, carry: true }); }
+    all.sort((a, b) => a.p.y - b.p.y);
+    for (const { p, h, carry } of all) {
+      const dir = Math.abs(p.dx) > Math.abs(p.dy) ? (p.dx > 0 ? 2 : 3) : (p.dy < 0 ? 1 : 0);
+      drawHam(gl, p.x, p.y, 50, dir, f + h.ci, h.ci, carry);
+    }
+    const hw = 170, hh = hw * house.height / house.width;
+    gl.drawImage(house, (ring.l + ring.r) / 2 - hw / 2, ring.b + laneOff + 10 - hh, hw, hh);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

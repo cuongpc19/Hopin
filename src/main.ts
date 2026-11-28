@@ -67,6 +67,9 @@ new Phaser.Game({
   width: Math.round(GAME_W * DPR),
   height: Math.round(GAME_H * DPR),
   backgroundColor: "#bfe3a0",
+  // HAMSTER (2026-11-22): canvas TRONG SUỐT — nền là MỘT ảnh lớn đặt ở nền trang (setPageBackgroundImage),
+  // hiện xuyên qua canvas nên màn chơi và hai bên trên desktop là cùng một tấm, không mối nối.
+  transparent: true,
   roundPixels: false,
   // Hint the browser to keep WebGL on the low-power (integrated) GPU. On dual-GPU
   // MacBooks this stops a 2D puzzle game from spinning up the discrete GPU — a big

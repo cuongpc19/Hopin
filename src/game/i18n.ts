@@ -1,4 +1,4 @@
-// Tiny i18n for Hop In! — English (default) + Vietnamese.
+// Tiny i18n for Hamster Feast — English (default) + Vietnamese.
 // Usage: t("key") → current-language string; tf("key", {n: 5}) fills {n} templates.
 // The choice persists in localStorage("pf_lang"); switch via the Settings modal.
 
@@ -103,30 +103,30 @@ const S: Record<string, { vi: string; en: string }> = {
   tapToBuy: { vi: "Bấm {name} để mua ({n} 🪙)", en: "Tap {name} to buy one ({n} 🪙)" },
   max6: { vi: "Tối đa 6 ô chờ", en: "Max 6 bays" },
   plusBay: { vi: "+1 ô chờ!", en: "+1 waiting bay!" },
-  queueEmptyT: { vi: "Hàng xe trống rồi", en: "Queue is empty" },
-  grabHint: { vi: "Bốc xe bất kỳ — nên chọn xe hàng dưới!", en: "Grab any car — a back-row one is best!" },
-  grabPickTitle: { vi: "Chọn xe để bốc", en: "Pick a car to grab" },
-  grabPickHint: { vi: "Xem được 5 hàng — bấm xe bạn cần", en: "All 5 rows — tap the car you need" },
+  queueEmptyT: { vi: "Hàng khối trống rồi", en: "Queue is empty" },
+  grabHint: { vi: "Bốc khối bất kỳ — nên chọn khối hàng dưới!", en: "Grab any block — a back-row one is best!" },
+  grabPickTitle: { vi: "Chọn khối để bốc", en: "Pick a block to grab" },
+  grabPickHint: { vi: "Xem được 5 hàng — bấm khối bạn cần", en: "All 5 rows — tap the block you need" },
   twinGrabAll: {
-    vi: "Xe nối dây: cả nhóm phải ở 2 hàng đầu mới bốc cùng được",
-    en: "Linked cars: all must be in the first 2 rows to grab them together",
+    vi: "Khối nối dây: cả nhóm phải ở 2 hàng đầu mới bốc cùng được",
+    en: "Linked blocks: all must be in the first 2 rows to grab them together",
   },
-  carSent: { vi: "Xe xuất phát!", en: "Car sent!" },
+  carSent: { vi: "Hamster xuất phát!", en: "Hamsters on the way!" },
   cancelled: { vi: "Đã huỷ", en: "Cancelled" },
   // Shuffle only REORDERS the queue now (it used to repaint the cars, which broke the
   // seats-per-colour invariant — see boosterRefresh). Wording follows the behaviour.
-  reshuffled: { vi: "Đã xếp lại hàng xe!", en: "Queue reshuffled!" },
-  noSlimes: { vi: "Hết slime rồi", en: "No slimes left" },
-  waitCars: { vi: "Chờ các xe đang chạy xong đã nhé!", en: "Wait for the running cars to finish!" },
-  slimesGone: { vi: "Cụm slime đó không còn nữa", en: "Those slimes are gone" },
-  noColorSlimes: { vi: "Không còn slime màu đó", en: "No slimes of that color" },
-  vipIncoming: { vi: "Xe VIP đang tới!", en: "VIP car incoming!" },
+  reshuffled: { vi: "Đã xếp lại hàng khối!", en: "Queue reshuffled!" },
+  noSlimes: { vi: "Hết bánh rồi", en: "No crumbs left" },
+  waitCars: { vi: "Chờ các bạn hamster nhặt xong đã nhé!", en: "Wait for the hamsters to finish!" },
+  slimesGone: { vi: "Mảng bánh đó không còn nữa", en: "Those crumbs are gone" },
+  noColorSlimes: { vi: "Không còn mẩu bánh màu đó", en: "No crumbs of that color" },
+  vipIncoming: { vi: "Hamster VIP đang tới!", en: "VIP hamster incoming!" },
   slotsLocked: { vi: "Các ô chờ đều đang khoá!", en: "All waiting slots are locked!" },
 
   // ---- magnet picker ----
-  magnetTitle: { vi: "Magnet: chọn một cụm slime", en: "Magnet: tap a slime cluster" },
-  magnetHint: { vi: "Bấm một slime trên bảng phóng to", en: "Tap any slime on the zoomed board" },
-  magnetCount: { vi: "{n} slime sẽ lên xe VIP", en: "{n} slime(s) will board the VIP car" },
+  magnetTitle: { vi: "Magnet: chọn một mảng bánh", en: "Magnet: tap a crumb patch" },
+  magnetHint: { vi: "Bấm một mẩu bánh trên tranh phóng to", en: "Tap any crumb on the zoomed picture" },
+  magnetCount: { vi: "{n} mẩu bánh sẽ được hút về", en: "{n} crumb(s) will be pulled in" },
 
   // ---- booster buy modal ----
   buyTitle: { vi: "Mua {name}?", en: "Buy {name}?" },
@@ -141,40 +141,47 @@ const S: Record<string, { vi: string; en: string }> = {
   boost_refresh_title: { vi: "Booster mới: Shuffle!", en: "New Booster: Shuffle!" },
   boost_magnet_title: { vi: "Booster mới: Magnet!", en: "New Booster: Magnet!" },
   boost_add_desc: {
-    vi: "Thêm 1 ô chờ — đỗ được thêm 1 xe cùng lúc.",
-    en: "Adds an extra waiting bay, so one more car can park at a time.",
+    vi: "Thêm 1 ô chờ — thêm 1 đội hamster đi nhặt cùng lúc.",
+    en: "Adds an extra waiting bay, so one more hamster team can fetch at a time.",
   },
   boost_hand_desc: {
-    vi: "Phóng NGAY một xe bất kỳ trong hàng — khỏi cần chờ tới lượt.",
-    en: "Instantly send out ANY car from the queue — skip the front-only rule.",
+    vi: "Lấy NGAY một khối bất kỳ trong hàng — khỏi cần chờ tới lượt.",
+    en: "Instantly bring up ANY block from the queue — skip the front-only rule.",
   },
   boost_refresh_desc: {
-    vi: "Đổi ngẫu nhiên màu các xe trong hàng — dễ ra màu bạn đang cần.",
-    en: "Re-rolls the colors of the queued cars, bringing up a color you need.",
+    vi: "Xếp lại thứ tự các khối trong hàng — dễ ra màu bạn đang cần.",
+    en: "Reorders the queued blocks, bringing up a color you need.",
   },
   boost_magnet_desc: {
-    vi: "Chạm một slime, xe VIP sẽ hút cả cụm liền mạch cùng màu đó.",
-    en: "Tap a slime and a VIP car reels in the whole connected cluster of that color.",
+    vi: "Chạm một mẩu bánh, cả mảng liền cùng màu đó được hút về ngay.",
+    en: "Tap a crumb and the whole connected patch of that color is pulled in.",
   },
   giftFree: { vi: "🎁 Tặng bạn {n} cái miễn phí!", en: "🎁 You got {n} free!" },
+  // ---- quà đăng nhập hằng ngày (user 2026-11-24) ----
+  loginTitle: { vi: "QUÀ MỖI NGÀY", en: "DAILY GIFT" },
+  loginSub: { vi: "Mỗi ngày quay lại nhận quà — quà càng lúc càng to!", en: "Come back every day — the gifts keep growing!" },
+  loginDay: { vi: "Ngày {n}", en: "Day {n}" },
+  loginClaim: { vi: "NHẬN QUÀ", en: "CLAIM" },
+  loginTomorrow2x: { vi: "Mai quay lại nhận GẤP ĐÔI nhé!", en: "Come back tomorrow for DOUBLE!" },
+  loginTomorrow: { vi: "Mai quay lại nhận quà to hơn nhé!", en: "Come back tomorrow for a bigger gift!" },
 
   // ---- tutorials ----
-  tutTapCarSlam: { vi: "Bấm xe — nó chiếm 1 Ô CHỜ\nrồi lao ra đường chạy!", en: "Tap the car — it grabs a\nwaiting slot & rolls out!" },
-  tutTapCar: { vi: "Bấm xe để\ncho nó chạy!", en: "Tap the car to\nsend it out!" },
-  tutBayLocked: { vi: "Ô này bị KHOÁ khi\nxe của nó đang chạy!", en: "This bay stays LOCKED\nwhile its car is out!" },
+  tutTapCarSlam: { vi: "Bấm khối — nó vào 1 Ô CHỜ\nrồi hamster ra nhặt bánh!", en: "Tap the block — it takes a\nwaiting slot & hamsters fetch crumbs!" },
+  tutTapCar: { vi: "Bấm khối để\nhamster ra nhặt bánh!", en: "Tap a block to\nsend the hamsters!" },
+  tutBayLocked: { vi: "Ô này bị KHOÁ khi\nđội hamster đang đi nhặt!", en: "This bay stays LOCKED\nwhile its team is out!" },
   tutCameBack: {
-    vi: "Chưa đầy nên nó quay về!\nBấm để chạy tiếp. KHÔNG xe\nnào đi được là thua đó!",
-    en: "Not full yet, so it came back!\nTap it to run again. If NO car\ncan move, you lose!",
+    vi: "Hết bánh nhặt được nên nó dừng!\nBấm để đi tiếp. KHÔNG chú nào\nnhặt được nữa là thua đó!",
+    en: "Nothing left to reach, so it stopped!\nTap it to go again. If NO hamster\ncan move, you lose!",
   },
-  tutTapParked: { vi: "Bấm xe đang đỗ\nđể nó chạy tiếp!", en: "Tap the parked car\nto send it out again!" },
-  tutTwinLaunch: { vi: "Bấm để cả cặp xe\ncùng xuất phát!", en: "Tap to send the\nlinked cars out together!" },
+  tutTapParked: { vi: "Bấm khối đang chờ\nđể hamster đi tiếp!", en: "Tap the waiting block\nto send its hamsters again!" },
+  tutTwinLaunch: { vi: "Bấm để cả nhóm khối\ncùng lên ô chờ!", en: "Tap to bring the whole\nlinked group up together!" },
   tutBooster: { vi: "Bấm booster này\nđể dùng thử!", en: "Tap this booster\nto use it!" },
 
   // ---- twin intro ----
-  twinTitle: { vi: "Xe Đôi!", en: "Twin Cars!" },
+  twinTitle: { vi: "Khối Nối Dây!", en: "Linked Blocks!" },
   twinDesc: {
-    vi: "Hai bạn này dính nhau như hình với bóng — cùng xuất phát, cùng đỗ, cùng rời đi, luôn kề vai sát cánh. Bấm một xe là CẢ HAI cùng chạy!",
-    en: "These two are best buddies — they set off, park, and leave TOGETHER, always side by side. Tap one and BOTH roll out!",
+    vi: "Các khối nối dây luôn đi CÙNG NHAU — cùng vào ô chờ, cùng rời đi. Bấm một khối là cả nhóm cùng lên, nên cần đủ ô chờ trống cho cả nhóm!",
+    en: "Linked blocks always move TOGETHER — they take waiting slots and leave as one. Tap one and the whole group comes up, so keep enough free slots!",
   },
 
   // ---- daily challenge ----
@@ -184,27 +191,27 @@ const S: Record<string, { vi: string; en: string }> = {
 
   rockTitle: { vi: "Đá Cứng!", en: "Hard Rock!" },
   rockDesc: {
-    vi: "Mấy tảng đá này KHÔNG ăn được — xe nào tới cũng phải chịu. Chúng còn CHẶN đường bắn, nên ô nào nấp sau đá thì phải dọn lối khác mà tới. Nhìn kỹ trước khi bấm nhé!",
-    en: "These rocks can NEVER be collected — no car can take them. They also BLOCK the line of fire, so anything hiding behind one has to be reached another way. Look before you tap!",
+    vi: "Mấy tảng đá này KHÔNG nhặt được — hamster nào tới cũng phải chịu. Chúng còn CHẶN lối đi, nên mẩu bánh nào nấp sau đá thì phải dọn lối khác mà tới. Nhìn kỹ trước khi bấm nhé!",
+    en: "These rocks can NEVER be collected — no hamster can take them. They also BLOCK the way in, so anything hiding behind one has to be reached another way. Look before you tap!",
   },
 
   // ---- choco intro (3 bước, bấm từng bước) ----
   chocoTitle: { vi: "Hộp Socola!", en: "Chocolate Box!" },
   chocoStep1: {
-    vi: "Tấm socola này đang ĐÈ LÊN mấy bạn slime nằm dưới. Đập vỡ nó thì các bạn ấy mới ra được.",
-    en: "This chocolate slab is SITTING ON the slimes underneath. Break it and they pop free.",
+    vi: "Tấm socola này đang ĐÈ LÊN mấy mẩu bánh nằm dưới. Đập vỡ nó thì mới nhặt được.",
+    en: "This chocolate slab is SITTING ON the crumbs underneath. Break it and they pop free.",
   },
   chocoStep2: {
-    vi: "Con số trên mặt hộp là số slime bạn còn phải ăn. Ăn được một con hợp lệ thì số tụt một — về 0 là hộp vỡ ngay.",
-    en: "The number on the box counts the slimes you still owe it. Each one that counts knocks it down by one — at zero the box bursts.",
+    vi: "Con số trên mặt hộp là số mẩu bánh bạn còn phải nhặt. Nhặt được một mẩu hợp lệ thì số tụt một — về 0 là hộp vỡ ngay.",
+    en: "The number on the box counts the crumbs you still owe it. Each one that counts knocks it down by one — at zero the box bursts.",
   },
   chocoStep3: {
-    vi: "Dải ruy băng cho biết màu nào được tính: chỉ slime ĐÚNG MÀU ruy băng mới trừ số. Ăn slime màu khác thì hộp đứng yên.",
-    en: "The ribbon says which colour counts: only slimes MATCHING the ribbon knock the number down. Collect another colour and the box does not budge.",
+    vi: "Dải ruy băng cho biết màu nào được tính: chỉ mẩu bánh ĐÚNG MÀU ruy băng mới trừ số. Nhặt màu khác thì hộp đứng yên.",
+    en: "The ribbon says which colour counts: only crumbs MATCHING the ribbon knock the number down. Collect another colour and the box does not budge.",
   },
   chocoStep3Rainbow: {
-    vi: "Dải ruy băng CẦU VỒNG nghĩa là màu nào cũng được tính — ăn con nào cũng trừ số.",
-    en: "A RAINBOW ribbon means every colour counts — any slime you collect knocks the number down.",
+    vi: "Dải ruy băng CẦU VỒNG nghĩa là màu nào cũng được tính — nhặt mẩu nào cũng trừ số.",
+    en: "A RAINBOW ribbon means every colour counts — any crumb you collect knocks the number down.",
   },
   chocoNext: { vi: "TIẾP →", en: "NEXT →" },
 
@@ -290,6 +297,32 @@ const S: Record<string, { vi: string; en: string }> = {
   jumpRange: { vi: "Nhập số từ 1 đến {n}", en: "Enter a number from 1 to {n}" },
   nextReward: { vi: "Tiếp: {r}", en: "Next: {r}" },
   enterLevel: { vi: "✏  Nhập số Level", en: "✏  Enter Level Number" },
+
+  // ---- HAMSTER mode (GameScene, level có ảnh mịn; 2026-11-22) ----
+  // Bản "hamster" của các câu tutorial slam — GameScene.crumbText(key) thêm hậu tố "Ham".
+  tutTapCarSlamHam: { vi: "Bấm khối — nó vào 1 Ô CHỜ\nrồi hamster ra nhặt bánh!", en: "Tap the block — it takes a\nwaiting slot & hamsters fetch crumbs!" },
+  tutBayLockedHam: { vi: "Ô này bị KHOÁ khi\nđội hamster đang đi nhặt!", en: "This bay stays LOCKED\nwhile its team is out!" },
+  tutCameBackHam: {
+    vi: "Hết bánh nhặt được nên nó dừng!\nBấm để đi tiếp. KHÔNG chú nào\nnhặt được nữa là thua đó!",
+    en: "Nothing left to reach, so it stopped!\nTap it to go again. If NO hamster\ncan move, you lose!",
+  },
+  hmMagnetSoon: { vi: "Magnet sắp có — chờ chút nhé!", en: "Magnet is coming soon!" },
+  twinTitleHam: { vi: "Khối Nối Dây!", en: "Linked Blocks!" },
+  twinDescHam: {
+    vi: "Các khối nối dây luôn đi CÙNG NHAU — cùng vào ô chờ, cùng rời đi. Bấm một khối là cả nhóm cùng lên, nên cần đủ ô chờ trống cho cả nhóm!",
+    en: "Linked blocks always move TOGETHER — they take waiting slots and leave as one. Tap one and the whole group comes up, so keep enough free slots!",
+  },
+  // ---- hết level (sau L100; user 2026-11-24) ----
+  allDoneTile: { vi: "HẾT LEVEL", en: "ALL DONE!" },
+  allDoneTitle: { vi: "Hết level rồi!", en: "All levels done!" },
+  allDoneBody: {
+    vi: "Bạn đã chơi hết 100 level. Level mới đang được cập nhật — quay lại sau nhé!",
+    en: "You've beaten all 100 levels. New levels are being added — check back soon!",
+  },
+  // Khối nối dây chưa lên đủ đầu hàng (GameScene.launchFromInventory).
+  twinWaitAll: { vi: "Chờ cả nhóm khối nối dây lên đầu hàng đã!", en: "Wait for all linked blocks to reach the front!" },
+  twinWaitBoth: { vi: "Chờ cả hai khối nối dây lên đầu hàng đã!", en: "Wait for both linked blocks to reach the front!" },
+  tutTwinLaunchHam: { vi: "Bấm để cả nhóm khối\ncùng lên ô chờ!", en: "Tap to bring the whole\nlinked group up together!" },
 
   // ---- Lucky Clover overlay ----
   cloverTitle: { vi: "LUCKY CLOVER", en: "LUCKY CLOVER" },
